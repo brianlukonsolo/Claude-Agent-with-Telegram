@@ -1,0 +1,148 @@
+# Claude Sandbox - Full Development Environment
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=UTC
+
+# Create non-root user for development
+RUN useradd -m -s /bin/bash -G sudo developer && \
+    echo "developer ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+
+# Install base dependencies
+RUN apt-get update && apt-get install -y \
+    # Essential tools
+    curl \
+    wget \
+    git \
+    vim \
+    nano \
+    htop \
+    tree \
+    jq \
+    unzip \
+    zip \
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    software-properties-common \
+    # SSH server
+    openssh-server \
+    # Build essentials
+    build-essential \
+    pkg-config \
+    libssl-dev \
+    # Network tools
+    netcat-openbsd \
+    net-tools \
+    iputils-ping \
+    dnsutils \
+    # Python dependencies
+    python3.11 \
+    python3.11-venv \
+    python3-pip \
+    # Database clients
+    postgresql-client \
+    redis-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Make python3.11 the default
+RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
+    update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1
+
+# Install Node.js 20
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+    apt-get install -y nodejs && \
+    npm install -g npm@latest pnpm yarn && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install Go 1.21
+RUN wget -q https://go.dev/dl/go1.21.0.linux-amd64.tar.gz && \
+    tar -C /usr/local -xzf go1.21.0.linux-amd64.tar.gz && \
+    rm go1.21.0.linux-amd64.tar.gz
+ENV PATH="${PATH}:/usr/local/go/bin:/home/developer/go/bin"
+ENV GOPATH="/home/developer/go"
+
+# Install Rust
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+ENV PATH="${PATH}:/root/.cargo/bin"
+
+# Install Docker CLI (for Docker-in-Docker)
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null && \
+    apt-get update && \
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin && \
+    usermod -aG docker developer && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install GitHub CLI
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg && \
+    chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null && \
+    apt-get update && \
+    apt-get install -y gh && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install Playwright and dependencies for screenshots.
+# Browsers go to a shared path (instead of /root/.cache) so the
+# 'developer' user can run them; SSH sessions don't inherit Docker ENV,
+# so the path is also set in /etc/environment (read by sshd via PAM).
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN pip3 install playwright && \
+    playwright install chromium && \
+    playwright install-deps chromium && \
+    chmod -R a+rX /ms-playwright && \
+    echo "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" >> /etc/environment
+
+# Install faster-whisper for voice transcription (Whisper large-v3, the
+# most accurate model). Weights (~3GB) are baked in at build time so the
+# first voice note doesn't wait on a download; stored in a world-readable
+# path because transcription runs as the 'developer' user over SSH.
+ENV WHISPER_MODEL_DIR=/opt/whisper-models
+RUN pip3 install faster-whisper && \
+    python3 -c "from faster_whisper import WhisperModel; WhisperModel('large-v3', device='cpu', compute_type='int8', download_root='/opt/whisper-models')" && \
+    chmod -R a+rX /opt/whisper-models && \
+    echo "WHISPER_MODEL_DIR=/opt/whisper-models" >> /etc/environment
+
+# Configure SSH server: key-only auth for the developer user, no root
+# login, no forwarding, tight auth limits
+RUN mkdir -p /var/run/sshd && \
+    sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin no/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config && \
+    sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config && \
+    sed -i 's/^X11Forwarding yes/X11Forwarding no/' /etc/ssh/sshd_config && \
+    echo "AllowUsers developer" >> /etc/ssh/sshd_config && \
+    echo "MaxAuthTries 3" >> /etc/ssh/sshd_config && \
+    echo "LoginGraceTime 30" >> /etc/ssh/sshd_config && \
+    echo "AllowTcpForwarding no" >> /etc/ssh/sshd_config && \
+    echo "AllowAgentForwarding no" >> /etc/ssh/sshd_config && \
+    echo "PermitEmptyPasswords no" >> /etc/ssh/sshd_config
+
+# Set up SSH directory for developer user
+RUN mkdir -p /home/developer/.ssh && \
+    chmod 700 /home/developer/.ssh && \
+    chown -R developer:developer /home/developer/.ssh
+
+# Create workspace directory
+RUN mkdir -p /workspace && \
+    chown -R developer:developer /workspace
+
+# Copy tools
+COPY tools/ /opt/tools/
+RUN chmod +x /opt/tools/*.py 2>/dev/null || true
+
+# Copy entrypoint
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+# Switch to developer user for most operations
+WORKDIR /workspace
+
+# Expose ports
+EXPOSE 22 3000 5000 8080
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD nc -z localhost 22 || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]

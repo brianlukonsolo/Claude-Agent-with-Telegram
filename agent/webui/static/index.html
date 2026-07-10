@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Agent</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #c9d1d9; --dim: #8b949e; --accent: #d97706;
+    --green: #3fb950; --red: #f85149; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 14px; height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 15px; margin: 0; color: var(--accent); font-weight: 600; }
+  nav { display: flex; gap: 4px; }
+  nav button {
+    background: none; border: 1px solid transparent; color: var(--dim);
+    font: inherit; padding: 5px 12px; cursor: pointer; border-radius: 6px;
+  }
+  nav button.active { color: var(--text); border-color: var(--border); background: var(--bg); }
+  nav button:hover { color: var(--text); }
+  #statusDot { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); }
+  main { flex: 1; overflow: hidden; display: flex; }
+  .tab { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .tab.active { display: flex; }
+  button.btn {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  }
+  button.btn:hover { border-color: var(--dim); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  input[type=text], input[type=password], input[type=number], textarea {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    font: inherit; padding: 7px 10px; border-radius: 6px; width: 100%;
+  }
+  input:focus, textarea:focus { outline: none; border-color: var(--blue); }
+
+  /* Login overlay */
+  #login {
+    position: fixed; inset: 0; background: var(--bg); z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #login .box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 28px; width: 320px; display: flex; flex-direction: column; gap: 12px;
+  }
+  #login h2 { margin: 0 0 4px; font-size: 16px; color: var(--accent); }
+  #loginError { color: var(--red); font-size: 12px; min-height: 15px; margin: 0; }
+
+  /* Chat */
+  #chatLog { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 9px 13px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: #1f2937; border: 1px solid var(--border); }
+  .msg.claude { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+  .msg.tool { align-self: flex-start; color: var(--dim); font-size: 12px; padding: 2px 13px; }
+  .msg.error { align-self: center; color: var(--red); font-size: 12px; }
+  #chatBar { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); }
+  #chatInput { flex: 1; resize: none; height: 42px; }
+
+  /* Files */
+  #filesBar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  #crumbs { flex: 1; color: var(--dim); overflow-x: auto; white-space: nowrap; }
+  #crumbs a { color: var(--blue); cursor: pointer; text-decoration: none; }
+  #filesBody { flex: 1; display: flex; overflow: hidden; }
+  #fileList { flex: 1; overflow-y: auto; padding: 8px 0; }
+  .frow {
+    display: flex; gap: 12px; padding: 6px 16px; cursor: pointer; align-items: baseline;
+  }
+  .frow:hover { background: var(--panel); }
+  .frow .fname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frow .fname.dir { color: var(--blue); }
+  .frow .fmeta { color: var(--dim); font-size: 12px; flex-shrink: 0; }
+  #preview {
+    width: 45%; border-left: 1px solid var(--border); display: none;
+    flex-direction: column; overflow: hidden;
+  }
+  #preview.open { display: flex; }
+  #previewHead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  #previewName { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); }
+  #previewBody { flex: 1; overflow: auto; margin: 0; padding: 12px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+
+  /* Terminal */
+  #termOut {
+    flex: 1; overflow-y: auto; margin: 0; padding: 14px 16px; font-size: 13px;
+    white-space: pre-wrap; word-break: break-word; background: #010409;
+  }
+  #termOut .cmd { color: var(--green); }
+  #termOut .sys { color: var(--dim); }
+  #termBar { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--panel); align-items: center; }
+  #termPrompt { color: var(--green); }
+
+  /* Settings */
+  #settingsTab { overflow-y: auto; }
+  .settings-wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px; width: 100%; }
+  fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 20px; padding: 16px; }
+  legend { color: var(--accent); padding: 0 6px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; margin-bottom: 5px; color: var(--dim); font-size: 12px; }
+  .field .hint { font-size: 11px; color: var(--dim); margin-top: 4px; }
+  #settingsMsg { min-height: 18px; font-size: 12px; margin-bottom: 12px; }
+  #settingsMsg.ok { color: var(--green); } #settingsMsg.err { color: var(--red); }
+</style>
+</head>
+<body>
+
+<div id="login" style="display:none">
+  <form class="box" id="loginForm">
+    <h2>Claude Agent</h2>
+    <input type="password" id="loginPassword" placeholder="Password" autocomplete="current-password" autofocus>
+    <p id="loginError"></p>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+
+<header>
+  <h1>claude-agent</h1>
+  <nav>
+    <button data-tab="chatTab" class="active">Chat</button>
+    <button data-tab="filesTab">Files</button>
+    <button data-tab="termTab">Terminal</button>
+    <button data-tab="settingsTab">Settings</button>
+  </nav>
+  <div id="statusDot"><span class="dot" id="dot"></span><span id="statusText">...</span></div>
+</header>
+
+<main>
+  <section class="tab active" id="chatTab">
+    <div id="chatLog"></div>
+    <div id="chatBar">
+      <textarea id="chatInput" placeholder="Message Claude... (Enter to send, Shift+Enter for newline)"></textarea>
+      <button class="btn primary" id="chatSend">Send</button>
+      <button class="btn" id="chatCancel">Cancel</button>
+      <button class="btn" id="chatReset">Reset</button>
+    </div>
+  </section>
+
+  <section class="tab" id="filesTab">
+    <div id="filesBar">
+      <div id="crumbs"></div>
+      <input type="file" id="uploadInput" style="display:none">
+      <button class="btn" id="uploadBtn">Upload</button>
+      <button class="btn" id="refreshBtn">Refresh</button>
+    </div>
+    <div id="filesBody">
+      <div id="fileList"></div>
+      <div id="preview">
+        <div id="previewHead">
+          <span id="previewName"></span>
+          <a id="previewDownload" class="btn" style="text-decoration:none">Download</a>
+          <button class="btn" id="previewClose">×</button>
+        </div>
+        <pre id="previewBody"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="termTab">
+    <pre id="termOut"><span class="sys">Commands run in the sandbox container as 'developer', starting in /workspace.
+Each command is a fresh shell (cd does not persist between commands).
+</span></pre>
+    <div id="termBar">
+      <span id="termPrompt">$</span>
+      <input type="text" id="termInput" placeholder="command..." autocomplete="off">
+      <button class="btn" id="termKill">Kill</button>
+      <button class="btn" id="termClear">Clear</button>
+    </div>
+  </section>
+
+  <section class="tab" id="settingsTab">
+    <div class="settings-wrap">
+      <div id="settingsMsg"></div>
+      <fieldset>
+        <legend>Claude</legend>
+        <div class="field">
+          <label for="sModel">Model</label>
+          <input type="text" id="sModel" placeholder="(CLI default)">
+          <div class="hint">e.g. claude-sonnet-5, claude-opus-4-8, or an alias like sonnet/opus. Empty = CLI default. Applies to the next message.</div>
+        </div>
+        <div class="field">
+          <label for="sSystemPrompt">Appended system prompt</label>
+          <textarea id="sSystemPrompt" rows="4" placeholder="Extra standing instructions for Claude..."></textarea>
+          <div class="hint">Appended to Claude Code's system prompt on every message.</div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Telegram bot</legend>
+        <div class="field">
+          <label for="sPassword">Auth password</label>
+          <input type="password" id="sPassword" placeholder="(unchanged)" autocomplete="new-password">
+          <div class="hint">Used for both Telegram /auth and this web UI. Leave blank to keep the current one. Delete the settings file in the claude-config volume to fall back to the env value.</div>
+        </div>
+        <div class="field">
+          <label for="sTimeout">Session timeout (minutes, 0 = never expire)</label>
+          <input type="number" id="sTimeout" min="0">
+        </div>
+        <div class="field">
+          <label for="sAttempts">Max failed auth attempts before lockout</label>
+          <input type="number" id="sAttempts" min="1">
+        </div>
+        <div class="field">
+          <label for="sLockout">Lockout duration (seconds)</label>
+          <input type="number" id="sLockout" min="10">
+        </div>
+      </fieldset>
+      <button class="btn primary" id="settingsSave">Save & apply</button>
+      <button class="btn" id="webLogout" style="float:right">Log out of web UI</button>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+/* ---------- auth ---------- */
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (res.status === 401) { showLogin(); throw new Error("Not authenticated"); }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch (e) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function showLogin() { $("login").style.display = "flex"; }
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginError").textContent = "";
+  try {
+    const res = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("loginPassword").value }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      $("loginError").textContent = data.detail || "Login failed";
+      return;
+    }
+    $("login").style.display = "none";
+    $("loginPassword").value = "";
+    initAll();
+  } catch (err) {
+    $("loginError").textContent = "Connection error";
+  }
+});
+
+/* ---------- tabs ---------- */
+document.querySelectorAll("nav button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    btn.classList.add("active");
+    $(btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "filesTab") loadFiles(currentPath);
+    if (btn.dataset.tab === "settingsTab") loadSettings();
+    if (btn.dataset.tab === "termTab") $("termInput").focus();
+    if (btn.dataset.tab === "chatTab") $("chatInput").focus();
+  });
+});
+
+/* ---------- websocket helper with reconnect ---------- */
+function connectWS(path, onMessage) {
+  const state = { ws: null, closed: false };
+  function open() {
+    if (state.closed) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(proto + "//" + location.host + path);
+    state.ws = ws;
+    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+    ws.onclose = (e) => {
+      if (e.code === 4401) { showLogin(); return; }
+      if (!state.closed) setTimeout(open, 2000);
+    };
+  }
+  open();
+  state.send = (obj) => {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify(obj));
+    else appendChatError("Not connected — retrying...");
+  };
+  return state;
+}
+
+/* ---------- chat ---------- */
+let chatWS = null;
+let claudeMsgEl = null;
+
+function appendChat(cls, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + cls;
+  el.textContent = text;
+  $("chatLog").appendChild(el);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  return el;
+}
+function appendChatError(text) { appendChat("error", text); }
+
+function onChatMessage(msg) {
+  if (msg.type === "chunk") {
+    if (!claudeMsgEl) claudeMsgEl = appendChat("claude", "");
+    claudeMsgEl.textContent += msg.text;
+    $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  } else if (msg.type === "tool") {
+    appendChat("tool", "⚙ using " + msg.name);
+  } else if (msg.type === "done") {
+    claudeMsgEl = null;
+  } else if (msg.type === "reset") {
+    appendChat("tool", "— conversation reset —");
+    claudeMsgEl = null;
+  } else if (msg.type === "error") {
+    appendChatError(msg.message);
+    claudeMsgEl = null;
+  }
+}
+
+function sendChat() {
+  const text = $("chatInput").value.trim();
+  if (!text || !chatWS) return;
+  appendChat("user", text);
+  claudeMsgEl = null;
+  chatWS.send({ type: "message", text });
+  $("chatInput").value = "";
+}
+
+$("chatSend").addEventListener("click", sendChat);
+$("chatInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+$("chatCancel").addEventListener("click", () => chatWS && chatWS.send({ type: "cancel" }));
+$("chatReset").addEventListener("click", () => chatWS && chatWS.send({ type: "reset" }));
+
+/* ---------- files ---------- */
+let currentPath = "";
+
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+
+function renderCrumbs() {
+  const crumbs = $("crumbs");
+  crumbs.innerHTML = "";
+  const rootLink = document.createElement("a");
+  rootLink.textContent = "/workspace";
+  rootLink.onclick = () => loadFiles("");
+  crumbs.appendChild(rootLink);
+  let acc = "";
+  for (const part of currentPath.split("/").filter(Boolean)) {
+    acc += (acc ? "/" : "") + part;
+    crumbs.appendChild(document.createTextNode(" / "));
+    const a = document.createElement("a");
+    a.textContent = part;
+    const target = acc;
+    a.onclick = () => loadFiles(target);
+    crumbs.appendChild(a);
+  }
+}
+
+async function loadFiles(path) {
+  try {
+    const data = await api("/api/files?path=" + encodeURIComponent(path));
+    currentPath = path;
+    renderCrumbs();
+    const list = $("fileList");
+    list.innerHTML = "";
+    if (path) {
+      const up = document.createElement("div");
+      up.className = "frow";
+      up.innerHTML = '<span class="fname dir">..</span>';
+      up.onclick = () => loadFiles(path.split("/").slice(0, -1).join("/"));
+      list.appendChild(up);
+    }
+    for (const e of data.entries) {
+      const row = document.createElement("div");
+      row.className = "frow";
+      const name = document.createElement("span");
+      name.className = "fname" + (e.is_dir ? " dir" : "");
+      name.textContent = e.name + (e.is_dir ? "/" : "");
+      const meta = document.createElement("span");
+      meta.className = "fmeta";
+      meta.textContent = (e.is_dir ? "" : fmtSize(e.size) + "  ") +
+        new Date(e.mtime * 1000).toLocaleString();
+      row.append(name, meta);
+      const childPath = (path ? path + "/" : "") + e.name;
+      row.onclick = () => (e.is_dir ? loadFiles(childPath) : openPreview(childPath, e.name));
+      list.appendChild(row);
+    }
+  } catch (err) { /* 401 handled by api() */ }
+}
+
+async function openPreview(path, name) {
+  $("preview").classList.add("open");
+  $("previewName").textContent = name;
+  $("previewDownload").href = "/api/download?path=" + encodeURIComponent(path);
+  $("previewBody").textContent = "Loading...";
+  try {
+    const data = await api("/api/file?path=" + encodeURIComponent(path));
+    if (data.binary) {
+      $("previewBody").textContent = "(binary file, " + fmtSize(data.size) + " — use Download)";
+    } else {
+      $("previewBody").textContent = data.content + (data.truncated ? "\n\n... (truncated)" : "");
+    }
+  } catch (err) {
+    $("previewBody").textContent = "Error: " + err.message;
+  }
+}
+
+$("previewClose").addEventListener("click", () => $("preview").classList.remove("open"));
+$("refreshBtn").addEventListener("click", () => loadFiles(currentPath));
+$("uploadBtn").addEventListener("click", () => $("uploadInput").click());
+$("uploadInput").addEventListener("change", async () => {
+  const file = $("uploadInput").files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append("path", currentPath);
+  form.append("file", file);
+  try {
+    await api("/api/upload", { method: "POST", body: form });
+    loadFiles(currentPath);
+  } catch (err) { alert("Upload failed: " + err.message); }
+  $("uploadInput").value = "";
+});
+
+/* ---------- terminal ---------- */
+let termWS = null;
+const termHistory = [];
+let histIdx = -1;
+
+function termAppend(text, cls) {
+  const out = $("termOut");
+  if (cls) {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    out.appendChild(span);
+  } else {
+    out.appendChild(document.createTextNode(text));
+  }
+  out.scrollTop = out.scrollHeight;
+}
+
+function onTermMessage(msg) {
+  if (msg.type === "output") termAppend(msg.data);
+  else if (msg.type === "exit") termAppend("[exit " + msg.code + "]\n", "sys");
+  else if (msg.type === "error") termAppend(msg.message + "\n", "sys");
+}
+
+$("termInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const command = $("termInput").value.trim();
+    if (!command || !termWS) return;
+    termAppend("$ " + command + "\n", "cmd");
+    termWS.send({ type: "run", command });
+    termHistory.push(command);
+    histIdx = termHistory.length;
+    $("termInput").value = "";
+  } else if (e.key === "ArrowUp") {
+    if (histIdx > 0) { histIdx--; $("termInput").value = termHistory[histIdx]; }
+    e.preventDefault();
+  } else if (e.key === "ArrowDown") {
+    if (histIdx < termHistory.length - 1) { histIdx++; $("termInput").value = termHistory[histIdx]; }
+    else { histIdx = termHistory.length; $("termInput").value = ""; }
+    e.preventDefault();
+  }
+});
+$("termKill").addEventListener("click", () => termWS && termWS.send({ type: "kill" }));
+$("termClear").addEventListener("click", () => { $("termOut").textContent = ""; });
+
+/* ---------- settings ---------- */
+async function loadSettings() {
+  try {
+    const s = await api("/api/settings");
+    $("sModel").value = s.claude.model || "";
+    $("sSystemPrompt").value = s.claude.append_system_prompt || "";
+    $("sPassword").value = "";
+    $("sTimeout").value = s.telegram.session_timeout_minutes;
+    $("sAttempts").value = s.telegram.max_failed_attempts;
+    $("sLockout").value = s.telegram.lockout_duration_seconds;
+  } catch (err) { /* handled */ }
+}
+
+$("settingsSave").addEventListener("click", async () => {
+  const msg = $("settingsMsg");
+  msg.className = ""; msg.textContent = "Saving...";
+  try {
+    await api("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        claude: {
+          model: $("sModel").value.trim(),
+          append_system_prompt: $("sSystemPrompt").value,
+        },
+        telegram: {
+          auth_password: $("sPassword").value,
+          session_timeout_minutes: parseInt($("sTimeout").value || "0", 10),
+          max_failed_attempts: parseInt($("sAttempts").value || "5", 10),
+          lockout_duration_seconds: parseInt($("sLockout").value || "300", 10),
+        },
+      }),
+    });
+    msg.className = "ok";
+    msg.textContent = "Saved and applied.";
+    $("sPassword").value = "";
+  } catch (err) {
+    msg.className = "err";
+    msg.textContent = "Error: " + err.message;
+  }
+});
+
+$("webLogout").addEventListener("click", async () => {
+  await fetch("/api/logout", { method: "POST" });
+  location.reload();
+});
+
+/* ---------- status ---------- */
+async function pollStatus() {
+  try {
+    const s = await api("/api/status");
+    $("dot").className = "dot " + (s.sandbox_connected ? "ok" : "bad");
+    $("statusText").textContent = s.sandbox_connected ? "sandbox connected" : "sandbox offline";
+  } catch (err) {
+    $("dot").className = "dot bad";
+    $("statusText").textContent = "offline";
+  }
+}
+
+/* ---------- init ---------- */
+let initialized = false;
+function initAll() {
+  if (initialized) return;
+  initialized = true;
+  chatWS = connectWS("/ws/chat", onChatMessage);
+  termWS = connectWS("/ws/terminal", onTermMessage);
+  loadFiles("");
+  pollStatus();
+  setInterval(pollStatus, 30000);
+  $("chatInput").focus();
+}
+
+(async () => {
+  try {
+    const res = await fetch("/api/me");
+    if (res.ok) initAll();
+    else showLogin();
+  } catch (e) { showLogin(); }
+})();
+</script>
+</body>
+</html>

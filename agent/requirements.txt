@@ -1,0 +1,10 @@
+# Telegram Bot
+python-telegram-bot[job-queue]==21.3
+
+# Structured logging
+structlog==24.2.0
+
+# Web UI
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-multipart==0.0.17

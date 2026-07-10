@@ -1,0 +1,99 @@
+services:
+  agent:
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
+    container_name: claude-agent
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_AUTH_PASSWORD=${TELEGRAM_AUTH_PASSWORD}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - SANDBOX_HOST=sandbox
+      - SANDBOX_SSH_PORT=22
+      - WORKSPACE_PATH=/workspace
+    volumes:
+      - workspace:/workspace
+      - agent-ssh:/home/node/.ssh
+      - sandbox-ssh-pub:/sandbox-ssh  # Shared for public key exchange
+      - claude-config:/home/node/.claude
+    ports:
+      # Web UI — bound to localhost only; put TLS/a reverse proxy in
+      # front before exposing it beyond this machine
+      - "127.0.0.1:8090:8090"
+    # Hardening: the entrypoint starts as root only to fix volume
+    # ownership, then drops to the unprivileged 'node' user via gosu
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8090"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    networks:
+      - claude-network
+    restart: unless-stopped
+
+  sandbox:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile
+    container_name: claude-sandbox
+    # Required only for Docker-in-Docker (an isolated dockerd inside the
+    # sandbox). Remove this line if you don't need Docker in the sandbox.
+    privileged: true
+    environment:
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+    volumes:
+      - workspace:/workspace
+      - sandbox-ssh:/home/developer/.ssh
+      - sandbox-ssh-pub:/agent-pubkey  # Read agent's public key from here
+    ports:
+      # Dev servers — bound to localhost only; change to "3000:3000" etc.
+      # if you need access from other devices on your network
+      - "127.0.0.1:3000:3000"   # Dev server
+      - "127.0.0.1:5000:5000"   # Flask/FastAPI
+      - "127.0.0.1:8080:8080"   # Generic web
+    mem_limit: 8g   # Whisper large-v3 needs ~3GB while transcribing
+    cpus: 4
+    pids_limit: 4096
+    networks:
+      - claude-network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "22"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+networks:
+  claude-network:
+    driver: bridge
+
+volumes:
+  workspace:
+    driver: local
+  agent-ssh:
+    driver: local
+  sandbox-ssh:
+    driver: local
+  sandbox-ssh-pub:
+    driver: local
+  claude-config:
+    driver: local
