@@ -53,28 +53,121 @@ Two containers, one shared workspace:
 
 ## 🚀 Quick Start
 
-**Prerequisites:** Docker + Docker Compose, a Telegram bot token from [@BotFather](https://t.me/botfather), and an [Anthropic API key](https://console.anthropic.com/).
+Already have your tokens? The short version:
 
 ```bash
-# 1️⃣ Configure
-cp .env.example .env
-#    ...edit .env with your API key, bot token, and a strong password
-
-# 2️⃣ Build (the first sandbox build downloads browsers + the ~3GB Whisper model — grab a coffee ☕)
-docker-compose build
-
-# 3️⃣ Run
+cp .env.example .env    # fill in your API key, bot token, and a password
+docker-compose build    # first build downloads browsers + ~3GB Whisper model ☕
 docker-compose up -d
 ```
 
-Then open Telegram, find your bot, and:
+Then `/auth your-password` on Telegram, or open **http://localhost:8090** 🖥️.
 
-```
-/auth your-password     🔑 authenticate
-Hello Claude!           💬 just start chatting
+First time? Follow the full walkthrough below. 👇
+
+---
+
+## 🧭 First-Time Setup — Step by Step
+
+### 1️⃣ Install the prerequisites
+
+- 🐳 [Docker Desktop](https://docs.docker.com/get-docker/) (or Docker Engine + Compose on Linux) — verify with `docker --version`
+- 📱 The Telegram app on your phone or desktop
+
+### 2️⃣ Get an Anthropic API key
+
+1. Sign in at the [Anthropic Console](https://console.anthropic.com/) 🔑
+2. Go to **API Keys** → **Create Key**, give it a name (e.g. `claude-agent`)
+3. Copy the key (starts with `sk-ant-`) — it's shown **only once**, so copy it now 📋
+
+> 💳 API usage is billed per token — set a spending limit in the console if this is your first key.
+
+### 3️⃣ Create your Telegram bot
+
+1. In Telegram, open a chat with [@BotFather](https://t.me/botfather) 🤵
+2. Send `/newbot`
+3. Pick a **display name** (e.g. `My Claude Agent`)
+4. Pick a **username** ending in `bot` (e.g. `my_claude_agent_bot`)
+5. BotFather replies with your **bot token** (looks like `123456789:AAExAmPlE...`) — copy it 📋
+
+> 🔒 Optional but recommended: send BotFather `/setjoingroups` → **Disable**, so your bot can't be added to group chats.
+
+### 4️⃣ Invent your access password
+
+There's no password to "get" — **you make one up**. 🎲 It guards both the Telegram bot and the web UI, and anyone who has it can run commands through Claude, so make it long and random:
+
+```bash
+# Generates a strong random password for you:
+openssl rand -base64 24
 ```
 
-And open the web UI at **http://localhost:8090** 🖥️ (same password).
+Save it somewhere safe (password manager 🗝️).
+
+### 5️⃣ Configure the environment
+
+```bash
+git clone https://github.com/brianlukonsolo/Claude-Agent-with-Telegram.git
+cd Claude-Agent-with-Telegram
+cp .env.example .env
+```
+
+Open `.env` in any editor and fill in the three required values from steps 2–4:
+
+```ini
+ANTHROPIC_API_KEY=sk-ant-...           # from step 2️⃣
+TELEGRAM_BOT_TOKEN=123456789:AAE...    # from step 3️⃣
+TELEGRAM_AUTH_PASSWORD=your-password   # from step 4️⃣
+```
+
+`GITHUB_TOKEN` is optional (private repo access) — leave the rest as-is.
+
+### 6️⃣ Build and start
+
+```bash
+docker-compose build   # ☕ 10–30 min the first time: dev toolchains, browsers, ~3GB Whisper model
+docker-compose up -d   # 🚀 start in the background
+```
+
+Check that both containers are happy:
+
+```bash
+docker-compose ps              # both should be "running (healthy)" within ~1 min
+docker-compose logs -f agent   # look for "Bot username: @your_bot" ✅  (Ctrl+C to stop)
+```
+
+### 7️⃣ Say hello on Telegram
+
+1. In Telegram, search for your bot's username from step 3️⃣ and open the chat
+2. Send `/start` — you'll get the welcome message 👋
+3. Send `/auth your-password` 🔑 (the message is auto-deleted afterwards)
+4. Send `Hello! What can you do?` — Claude replies 🎉
+
+From here you can just chat, or send a 🎙️ voice note, 📸 photo, or 📎 file.
+
+### 8️⃣ Open the web UI
+
+1. Browse to **http://localhost:8090** 🖥️
+2. Log in with the **same password**
+3. You get four tabs: 💬 Chat · 📂 Files · 🧑‍💻 Terminal · ⚙️ Settings
+
+### 9️⃣ (Optional) Expose it beyond this machine
+
+Localhost not enough? Start the bundled Kong TLS proxy — see [🦍 Exposing the Web UI with Kong](#-exposing-the-web-ui-with-kong-tls):
+
+```bash
+docker compose --profile proxy up -d    # then browse https://<your-host>:8443 🔒
+```
+
+### 🔟 Everyday operations
+
+```bash
+docker-compose logs -f agent    # 📜 watch the bot's logs
+docker-compose restart          # 🔄 restart everything
+docker-compose down             # ⏹️ stop (workspace & config volumes survive)
+docker-compose pull && docker-compose build && docker-compose up -d   # ⬆️ update
+```
+
+> 🔁 **Changing the password later:** web UI → ⚙️ Settings → *Auth password* (applies instantly, persists across restarts). Forgot the changed one? Delete `agent-settings.json` from the `claude-config` volume and it falls back to the `.env` value.
 
 ---
 
@@ -116,6 +209,30 @@ Open **http://localhost:8090** and log in with your auth password:
 
 ---
 
+## 🦍 Exposing the Web UI with Kong (TLS)
+
+Out of the box the web UI is **localhost-only**. To reach it from other devices (LAN, VPN, or beyond), an optional **Kong** gateway ships in the compose file behind the `proxy` profile:
+
+```bash
+# Optionally set the certificate hostname in .env first:
+#   KONG_CERT_HOSTNAME=my-server.local
+docker compose --profile proxy up -d
+```
+
+Then browse to **https://\<your-host\>:8443** 🔒
+
+How it works:
+
+- 🐣 A **transient `cert-init` container** generates a self-signed certificate into the `kong-certs` volume and exits — it's skipped on later starts while the cert is valid, and auto-regenerates within 30 days of expiry. No cert tooling needed on your machine.
+- 🦍 **Kong (DB-less)** terminates TLS on `:8443` and proxies to the agent over the internal Docker network — the agent's own port stays bound to localhost. Config is one declarative file: [`proxy/kong.yml`](proxy/kong.yml).
+- 🚦 A **rate-limiting plugin** (120 req/min per IP) shields the login endpoint; an `ip-restriction` example is included, commented out — recommended if you're on a LAN/VPN.
+- 🔇 Kong's **admin API is disabled** (`KONG_ADMIN_LISTEN=off`) — the mounted file is the only configuration surface.
+- 🍪 Session cookies are automatically marked `Secure` when served via TLS.
+
+> ⚠️ Your browser will warn about the self-signed certificate the first time — expected. Either trust the cert, or drop a real `kong.crt`/`kong.key` pair into the `kong-certs` volume (e.g. from Let's Encrypt) and restart Kong. For true internet exposure, prefer real certificates.
+
+---
+
 ## ⚙️ Configuration
 
 All environment variables (set in `.env`):
@@ -138,7 +255,7 @@ All environment variables (set in `.env`):
 
 - 🧍 **Non-root agent** — the bot and Claude run as the unprivileged `node` user; the entrypoint drops privileges with `gosu` after fixing volume ownership.
 - 🧢 **Dropped capabilities** — the agent container runs with `cap_drop: ALL` (plus the five caps the entrypoint needs) and `no-new-privileges`.
-- 🏠 **Localhost-only ports** — the web UI (8090) and sandbox dev ports (3000/5000/8080) bind to `127.0.0.1`. Put TLS and a reverse proxy in front before exposing them further. 🚧
+- 🏠 **Localhost-only ports** — the web UI (8090) and sandbox dev ports (3000/5000/8080) bind to `127.0.0.1`. To expose the web UI further, use the bundled Kong TLS proxy (see [above](#-exposing-the-web-ui-with-kong-tls)). 🚧
 - 🔑 **Key-only SSH** — ed25519 keys generated at first boot; sshd allows only `developer`, no root login, no password auth, no TCP/X11/agent forwarding, max 3 auth tries.
 - 🐳 **No host Docker socket** — Docker-in-Docker runs an *isolated* daemon inside the sandbox (this is why it's `privileged`). Your host's Docker is never mounted. Remove `privileged: true` from `docker-compose.yml` if you don't need Docker in the sandbox.
 - ⏱️ **Auth hygiene** — constant-time password comparison, per-user lockouts on Telegram, per-IP rate limiting on web logins, `/auth` messages deleted after reading.

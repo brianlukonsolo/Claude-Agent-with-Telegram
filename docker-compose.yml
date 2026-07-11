@@ -82,6 +82,59 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # ---- Optional TLS front door (enable with: --profile proxy) ----------
+  # Transient container: generates a self-signed cert into the kong-certs
+  # volume (if missing or near expiry), then exits.
+  cert-init:
+    image: alpine/openssl:latest
+    profiles: ["proxy"]
+    entrypoint: ["/bin/sh", "/generate-certs.sh"]
+    environment:
+      - CERT_HOSTNAME=${KONG_CERT_HOSTNAME:-localhost}
+    volumes:
+      - kong-certs:/certs
+      - ./proxy/generate-certs.sh:/generate-certs.sh:ro
+    restart: "no"
+
+  # Kong (DB-less) terminates TLS and proxies to the agent's web UI.
+  # This is the only container meant to be reachable beyond localhost.
+  kong:
+    image: kong:3.7
+    container_name: claude-kong
+    profiles: ["proxy"]
+    environment:
+      - KONG_DATABASE=off
+      - KONG_DECLARATIVE_CONFIG=/kong/kong.yml
+      - KONG_PROXY_LISTEN=0.0.0.0:8443 ssl http2
+      - KONG_SSL_CERT=/certs/kong.crt
+      - KONG_SSL_CERT_KEY=/certs/kong.key
+      # No admin API / GUI — configuration is the mounted file only
+      - KONG_ADMIN_LISTEN=off
+      - KONG_ADMIN_GUI_LISTEN=off
+      - KONG_PROXY_ACCESS_LOG=/dev/stdout
+      - KONG_PROXY_ERROR_LOG=/dev/stderr
+    volumes:
+      - ./proxy/kong.yml:/kong/kong.yml:ro
+      - kong-certs:/certs:ro
+    ports:
+      - "8443:8443"   # HTTPS entry point (all interfaces, by design)
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+      agent:
+        condition: service_healthy
+    networks:
+      - claude-network
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
 networks:
   claude-network:
     driver: bridge
@@ -96,4 +149,6 @@ volumes:
   sandbox-ssh-pub:
     driver: local
   claude-config:
+    driver: local
+  kong-certs:
     driver: local

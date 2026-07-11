@@ -1,0 +1,36 @@
+# Kong declarative (DB-less) configuration.
+# One upstream: the agent's web UI. Kong terminates TLS on :8443 and is
+# the only container that should be published beyond localhost.
+
+_format_version: "3.0"
+
+services:
+  - name: claude-agent-webui
+    url: http://agent:8090
+    # WebSockets (/ws/chat, /ws/terminal) idle while Claude works or a
+    # long command runs — keep proxy timeouts generous (1h, in ms)
+    read_timeout: 3600000
+    write_timeout: 3600000
+    connect_timeout: 10000
+    routes:
+      - name: webui
+        paths:
+          - /
+        protocols:
+          - https
+        preserve_host: true
+
+plugins:
+  # Shields the whole app — most importantly /api/login — from brute force
+  - name: rate-limiting
+    config:
+      minute: 120
+      policy: local
+      limit_by: ip
+
+  # Uncomment to allow only known networks (recommended for LAN/VPN use):
+  # - name: ip-restriction
+  #   config:
+  #     allow:
+  #       - 192.168.0.0/16
+  #       - 10.0.0.0/8

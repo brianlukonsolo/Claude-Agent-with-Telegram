@@ -108,12 +108,16 @@ def create_app() -> FastAPI:
         _tokens.add(token)
         logger.info("Web UI login", ip=ip)
 
+        # Mark the cookie Secure when served over TLS (directly or via a
+        # reverse proxy such as Kong, which sets X-Forwarded-Proto)
+        scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
         response = JSONResponse({"ok": True})
         response.set_cookie(
             SESSION_COOKIE,
             token,
             httponly=True,
             samesite="strict",
+            secure=scheme == "https",
             max_age=30 * 24 * 3600,
         )
         return response
