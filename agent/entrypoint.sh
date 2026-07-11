@@ -102,6 +102,11 @@ Telegram/web bot stack. The human talks to you via Telegram or a web UI.
   42005 -> :5000, 42008 -> :8080. Example:
   `ssh sandbox 'cd /workspace/myapp && npx serve -l 3000'`
 - `gh` is installed and authenticates via the GITHUB_TOKEN env var.
+- **To send the human a file on Telegram** (screenshots, images, any
+  document): put it in `/workspace/outbox/`. Everything there is
+  delivered to the chat as soon as you finish your reply, then removed.
+  Example: `ssh sandbox 'python3 /opt/tools/screenshot.py
+  https://example.com /workspace/outbox/example.png'`
 CLAUDEMD
     chown "$APP_USER:$APP_USER" /workspace/CLAUDE.md 2>/dev/null || true
 fi

@@ -15,6 +15,7 @@ from telegram.constants import ParseMode, ChatAction
 
 from .auth import get_auth
 from .claude_bridge import get_bridge, TELEGRAM_MAX_LENGTH
+from .formatting import format_telegram_html
 
 logger = structlog.get_logger()
 
@@ -55,35 +56,36 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /help command."""
     help_text = """
-*Available Commands:*
+<b>Available Commands:</b>
 
-*Authentication:*
-/auth <password> - Authenticate with the bot
+<b>Authentication:</b>
+/auth &lt;password&gt; - Authenticate with the bot
 /logout - End your session
 
-*Claude:*
-/claude <message> - Send a message to Claude
-/c <message> - Shorthand for /claude
+<b>Claude:</b>
+/claude &lt;message&gt; - Send a message to Claude
+/c &lt;message&gt; - Shorthand for /claude
 /reset - Clear conversation history
 /cancel - Cancel current operation
 
-*Tools:*
-/screenshot <url> - Take a screenshot of a URL
+<b>Tools:</b>
+/screenshot &lt;url&gt; - Take a screenshot of a URL
 /files [path] - List files in workspace
-/download <path> - Download a file
+/download &lt;path&gt; - Download a file
 /status - Show system status
 
-*Media:*
+<b>Media:</b>
 - Send a photo and Claude will look at it (caption = instructions)
 - Send a voice note and it will be transcribed and answered
 - Send a file to save it into the workspace (caption = instructions)
+- Ask Claude for screenshots or files — it sends them into this chat
 
-*Tips:*
+<b>Tips:</b>
 - Claude maintains conversation context until you /reset
 - You can send messages directly without /claude prefix after authenticating
 - Large responses will be split into multiple messages
 """
-    await update.message.reply_text(help_text, parse_mode=ParseMode.MARKDOWN)
+    await update.message.reply_text(help_text, parse_mode=ParseMode.HTML)
 
 
 async def auth_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -200,7 +202,11 @@ async def files_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(response) > TELEGRAM_MAX_LENGTH:
         response = response[:TELEGRAM_MAX_LENGTH - 100] + "\n\n... (truncated)"
 
-    await update.message.reply_text(f"```\n{response}\n```", parse_mode=ParseMode.MARKDOWN)
+    import html as html_lib
+    await update.message.reply_text(
+        f"<pre>{html_lib.escape(response, quote=False)}</pre>",
+        parse_mode=ParseMode.HTML,
+    )
 
 
 @require_auth
@@ -246,15 +252,15 @@ async def status_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     status = await get_bridge().get_status()
 
     status_text = f"""
-*System Status:*
+<b>System Status:</b>
 
 Sandbox: {"Connected" if status['sandbox_connected'] else "Disconnected"}
-Sandbox Host: `{status['sandbox_host']}`
-Workspace: `{status['workspace']}`
+Sandbox Host: <code>{status['sandbox_host']}</code>
+Workspace: <code>{status['workspace']}</code>
 Active Sessions: {status['active_sessions']}
 Docker: {status['docker_version']}
 """
-    await update.message.reply_text(status_text, parse_mode=ParseMode.MARKDOWN)
+    await update.message.reply_text(status_text, parse_mode=ParseMode.HTML)
 
 
 @require_auth
@@ -306,7 +312,7 @@ async def process_claude_message(
     async def on_tool_use(tool_name: str, status: str):
         """Handle tool usage notifications."""
         if status == "started":
-            response_buffer.append(f"\n_Using {tool_name}..._\n")
+            response_buffer.append(f"\n⚙ Using {tool_name}...\n")
 
     async def update_response():
         """Update the response message with current buffer."""
@@ -319,9 +325,11 @@ async def process_claude_message(
             text = text[:TELEGRAM_MAX_LENGTH - 100] + "\n\n... (response continues)"
 
         try:
-            await response_msg.edit_text(text, parse_mode=ParseMode.MARKDOWN)
+            await response_msg.edit_text(
+                format_telegram_html(text), parse_mode=ParseMode.HTML
+            )
         except Exception:
-            # Fallback without markdown if parsing fails
+            # Fallback to plain text if the converted HTML is rejected
             try:
                 await response_msg.edit_text(text)
             except Exception as e:
@@ -350,11 +358,52 @@ async def process_claude_message(
             while remaining:
                 chunk = remaining[:TELEGRAM_MAX_LENGTH]
                 remaining = remaining[TELEGRAM_MAX_LENGTH:]
-                await update.message.reply_text(chunk)
+                try:
+                    await update.message.reply_text(
+                        format_telegram_html(chunk), parse_mode=ParseMode.HTML
+                    )
+                except Exception:
+                    await update.message.reply_text(chunk)
+
+        # Deliver any files Claude placed in the outbox
+        await _drain_outbox(update)
 
     except Exception as e:
         logger.exception("Error processing Claude message", error=str(e))
         await response_msg.edit_text(f"Error: {str(e)}")
+
+
+# Files Claude drops here get sent to the Telegram chat after each reply
+OUTBOX_DIRNAME = "outbox"
+PHOTO_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+async def _drain_outbox(update: Update) -> None:
+    """Send every file in /workspace/outbox to the chat, then remove it."""
+    outbox = get_bridge().workspace_path / OUTBOX_DIRNAME
+    if not outbox.is_dir():
+        return
+    for path in sorted(p for p in outbox.iterdir() if p.is_file()):
+        try:
+            size = path.stat().st_size
+            if size == 0 or size > 50 * 1024 * 1024:
+                reason = "empty" if size == 0 else "over Telegram's 50MB limit"
+                await update.message.reply_text(f"(outbox: skipped {path.name} — {reason})")
+                continue
+            data = io.BytesIO(path.read_bytes())
+            # Telegram caps photos at 10MB; larger images go as documents
+            if path.suffix.lower() in PHOTO_EXTENSIONS and size <= 10 * 1024 * 1024:
+                await update.message.reply_photo(
+                    photo=InputFile(data, filename=path.name), caption=path.name
+                )
+            else:
+                await update.message.reply_document(
+                    document=InputFile(data, filename=path.name), caption=path.name
+                )
+            path.unlink()
+            logger.info("Outbox file delivered", file=path.name, size=size)
+        except Exception as e:
+            logger.warning("Outbox delivery failed", file=path.name, error=str(e))
 
 
 def _sanitize_filename(name: str) -> str:
