@@ -13,7 +13,8 @@ services:
       - SANDBOX_SSH_PORT=22
       - WORKSPACE_PATH=/workspace
     volumes:
-      - workspace:/workspace
+      # Bind mount: Claude's files are visible on the host at ./workspace
+      - ./workspace:/workspace
       - agent-ssh:/home/node/.ssh
       - sandbox-ssh-pub:/sandbox-ssh  # Shared for public key exchange
       - claude-config:/home/node/.claude
@@ -23,21 +24,13 @@ services:
       # Host ports use an uncommon 42xxx block to avoid clashing with
       # other projects (container ports are unchanged).
       - "127.0.0.1:42001:8090"
-    # Hardening: the entrypoint starts as root only to fix volume
-    # ownership, then drops to the unprivileged 'node' user via gosu
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - FOWNER
-      - SETGID
-      - SETUID
-    mem_limit: 4g
-    cpus: 2
-    pids_limit: 512
+    # The bot runs as the unprivileged 'node' user, but node has
+    # passwordless sudo (see agent/Dockerfile) so Claude can install
+    # anything a task needs — which is why no-new-privileges/cap_drop
+    # are NOT set here (sudo needs setuid).
+    mem_limit: 8g
+    cpus: 4
+    pids_limit: 1024
     healthcheck:
       test: ["CMD", "nc", "-z", "localhost", "8090"]
       interval: 30s
@@ -62,7 +55,8 @@ services:
     environment:
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
     volumes:
-      - workspace:/workspace
+      # Same bind mount as the agent: one shared, host-visible workspace
+      - ./workspace:/workspace
       - sandbox-ssh:/home/developer/.ssh
       - sandbox-ssh-pub:/agent-pubkey  # Read agent's public key from here
     ports:
@@ -145,8 +139,6 @@ networks:
     driver: bridge
 
 volumes:
-  workspace:
-    driver: local
   agent-ssh:
     driver: local
   sandbox-ssh:

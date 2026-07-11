@@ -47,7 +47,8 @@ Two containers, one shared workspace:
 
 - 🧠 The **agent** runs the Telegram bot, the web UI, and the Claude Code CLI itself.
 - 🏝️ The **sandbox** is where heavy tools live (browsers, Whisper, Docker) — the agent reaches it over key-only SSH.
-- 📂 Both share the `/workspace` volume, so files you upload are instantly visible to Claude.
+- 📂 Both share `/workspace`, which is bind-mounted from `./workspace` in this repo — so everything Claude creates is visible right on your machine 👀 (and files you drop there are instantly visible to Claude).
+- 📜 A `CLAUDE.md` is auto-created in the workspace briefing Claude on its powers: passwordless sudo, `ssh sandbox` for Docker/Go/Rust work, and which ports the human can see.
 
 ---
 
@@ -262,8 +263,7 @@ All environment variables (set in `.env`):
 
 **The password is the front door — make it a strong one.** 🗝️ Anyone who authenticates gets an agent with unrestricted shell access inside the containers (that's the point!), so the containers themselves are the blast radius:
 
-- 🧍 **Non-root agent** — the bot and Claude run as the unprivileged `node` user; the entrypoint drops privileges with `gosu` after fixing volume ownership.
-- 🧢 **Dropped capabilities** — the agent container runs with `cap_drop: ALL` (plus the five caps the entrypoint needs) and `no-new-privileges`.
+- 🧍 **Non-root agent, sudo by choice** — the bot and Claude run as the unprivileged `node` user, but `node` has **passwordless sudo** so Claude can install whatever a task needs (freedom-over-lockdown, deliberately). To revoke: delete `/etc/sudoers.d/node` in `agent/Dockerfile` and re-add `no-new-privileges` + `cap_drop` to the agent service in `docker-compose.yml`.
 - 🏠 **Localhost-only, uncommon ports** — the web UI (42001) and sandbox dev ports (42003/42005/42008) bind to `127.0.0.1` on a `42xxx` block that won't clash with typical dev stacks. To expose the web UI further, use the bundled Kong TLS proxy on 42443 (see [above](#-exposing-the-web-ui-with-kong-tls)). 🚧
 - 🔑 **Key-only SSH** — ed25519 keys generated at first boot; sshd allows only `developer`, no root login, no password auth, no TCP/X11/agent forwarding, max 3 auth tries.
 - 🐳 **No host Docker socket** — Docker-in-Docker runs an *isolated* daemon inside the sandbox (this is why it's `privileged`). Your host's Docker is never mounted. Remove `privileged: true` from `docker-compose.yml` if you don't need Docker in the sandbox.

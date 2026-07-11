@@ -292,6 +292,27 @@ def create_app() -> FastAPI:
             if chat_task and not chat_task.done():
                 chat_task.cancel()
 
+    # ---- Activity feed (WebSocket) -------------------------------------------
+    # Live view of everything Claude is doing, across Telegram and web
+    # sessions: prompts, streamed responses, and tool use.
+
+    @app.websocket("/ws/activity")
+    async def ws_activity(websocket: WebSocket):
+        if not _ws_authenticated(websocket):
+            await websocket.close(code=4401)
+            return
+        await websocket.accept()
+        bridge = get_bridge()
+        queue = bridge.subscribe()
+        try:
+            while True:
+                event = await queue.get()
+                await websocket.send_json(event)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            bridge.unsubscribe(queue)
+
     # ---- Terminal (WebSocket) ------------------------------------------------
 
     @app.websocket("/ws/terminal")

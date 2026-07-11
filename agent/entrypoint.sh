@@ -70,6 +70,38 @@ if [ ! -f "$CLAUDE_DIR/settings.json" ]; then
 SETTINGS
 fi
 
+# Environment briefing for Claude — read automatically by Claude Code
+# from its working directory at the start of every session
+if [ ! -f /workspace/CLAUDE.md ]; then
+    cat > /workspace/CLAUDE.md << 'CLAUDEMD'
+# Your environment
+
+You are Claude, running inside the **agent** container of a personal
+Telegram/web bot stack. The human talks to you via Telegram or a web UI.
+
+- You run as user `node` and have **passwordless sudo** — `sudo apt-get
+  update && sudo apt-get install -y <pkg>` anything you need. Installs
+  are ephemeral (lost when the container is rebuilt); suggest adding
+  frequently-needed tools to `agent/Dockerfile` permanently.
+- Preinstalled toolchains: C/C++ (gcc/g++/make), Go, Rust (cargo),
+  Lua (lua5.4 + luarocks), Node 20 + npm (React etc.), Python 3.11,
+  git, gh, jq. The sandbox has the same plus Docker and Playwright.
+- `~/.local/bin` is on PATH for user-level installs.
+- `/workspace` (your cwd) is shared three ways: with the human's machine
+  (they see it as `./workspace` in their project folder) and with the
+  `sandbox` container. Put deliverables here so the human can see them.
+- A **full dev sandbox is one SSH hop away**: `ssh sandbox '<command>'`
+  runs as `developer` (also passwordless sudo) with Docker-in-Docker,
+  Go, Rust, Playwright, and more. Use it for anything needing Docker.
+- Dev servers the human can open in a browser must run **in the sandbox**
+  (only its ports are published): host localhost:42003 -> sandbox:3000,
+  42005 -> :5000, 42008 -> :8080. Example:
+  `ssh sandbox 'cd /workspace/myapp && npx serve -l 3000'`
+- `gh` is installed and authenticates via the GITHUB_TOKEN env var.
+CLAUDEMD
+    chown "$APP_USER:$APP_USER" /workspace/CLAUDE.md 2>/dev/null || true
+fi
+
 # Mounted volumes may be root-owned (fresh volumes or ones created by
 # older versions of this image) — hand them to the app user
 chown -R "$APP_USER:$APP_USER" "$SSH_DIR" "$CLAUDE_DIR"

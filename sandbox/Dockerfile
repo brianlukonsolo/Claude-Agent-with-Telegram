@@ -57,16 +57,21 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
     npm install -g pnpm yarn && \
     rm -rf /var/lib/apt/lists/*
 
-# Install Go 1.21
-RUN wget -q https://go.dev/dl/go1.21.0.linux-amd64.tar.gz && \
-    tar -C /usr/local -xzf go1.21.0.linux-amd64.tar.gz && \
-    rm go1.21.0.linux-amd64.tar.gz
+# Install Go (same version as the agent container, so binaries built in
+# one run identically in the other)
+RUN wget -q https://go.dev/dl/go1.23.4.linux-amd64.tar.gz && \
+    tar -C /usr/local -xzf go1.23.4.linux-amd64.tar.gz && \
+    rm go1.23.4.linux-amd64.tar.gz
 ENV PATH="${PATH}:/usr/local/go/bin:/home/developer/go/bin"
 ENV GOPATH="/home/developer/go"
 
-# Install Rust
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-ENV PATH="${PATH}:/root/.cargo/bin"
+# Install Rust system-wide (a per-user /root install would be unusable
+# by the 'developer' user, who is who actually logs in)
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal && \
+    chmod -R a+w /usr/local/rustup /usr/local/cargo
+ENV PATH="${PATH}:/usr/local/cargo/bin"
 
 # Install Docker CLI (for Docker-in-Docker)
 RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg && \
@@ -135,6 +140,27 @@ RUN mkdir -p /workspace && \
 # Copy tools
 COPY tools/ /opt/tools/
 RUN chmod +x /opt/tools/*.py 2>/dev/null || true
+
+# sudo was missing from the base package list — the sudoers rule for
+# 'developer' did nothing without it. The earlier useradd step created a
+# stray /etc/sudoers, so take the package's version (--force-confnew)
+# and grant developer via sudoers.d. Lua rides along here, and the PATH
+# in /etc/environment gets Go/Rust — SSH sessions don't inherit Docker
+# ENV, so without this 'ssh sandbox go version' would fail.
+# deadsnakes: Ubuntu 22.04's own python3.11 package is a release
+# candidate (3.11.0rc1); the PPA upgrades it to a final 3.11.x.
+# Added manually — add-apt-repository breaks in this image because
+# python3 points at 3.11 while apt_pkg is built for the system 3.10.
+RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu jammy main" > /etc/apt/sources.list.d/deadsnakes.list && \
+    apt-get update && \
+    apt-get install -y -o Dpkg::Options::="--force-confnew" -o Dpkg::Options::="--force-overwrite" sudo lua5.4 luarocks python3.11 python3.11-venv && \
+    echo "developer ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/developer && \
+    chmod 440 /etc/sudoers.d/developer && \
+    echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/go/bin:/usr/local/cargo/bin"' >> /etc/environment && \
+    echo "RUSTUP_HOME=/usr/local/rustup" >> /etc/environment && \
+    echo "CARGO_HOME=/usr/local/cargo" >> /etc/environment && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy entrypoint
 COPY entrypoint.sh /entrypoint.sh

@@ -51,11 +51,41 @@ class ClaudeBridge:
         # Session ID storage for resume functionality
         self._session_ids: dict[int, str] = {}
 
+        # Activity feed subscribers (web UI): queues receiving all events
+        self._subscribers: set[asyncio.Queue] = set()
+
         logger.info(
             "ClaudeBridge initialized",
             workspace=str(self.workspace_path),
             sandbox=sandbox_host,
         )
+
+    def subscribe(self) -> asyncio.Queue:
+        """Subscribe to the live activity feed (all users' events)."""
+        queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
+        self._subscribers.add(queue)
+        return queue
+
+    def unsubscribe(self, queue: asyncio.Queue) -> None:
+        self._subscribers.discard(queue)
+
+    def _publish(self, user_id: int, event_type: str, **data) -> None:
+        """Push an event to all activity subscribers (drops if a
+        subscriber's queue is full — the feed is best-effort)."""
+        if not self._subscribers:
+            return
+        event = {
+            "user": user_id,
+            "source": "web" if user_id == 0 else "telegram",
+            "type": event_type,
+            "ts": time.time(),
+            **data,
+        }
+        for queue in list(self._subscribers):
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                pass
 
     def get_session(self, user_id: int) -> Optional[ClaudeSession]:
         """Get an existing session for a user."""
@@ -172,6 +202,7 @@ class ClaudeBridge:
         session.is_busy = True
         session.current_task = message[:50] + "..." if len(message) > 50 else message
         session.last_activity = time.time()
+        self._publish(user_id, "prompt", text=message[:1000])
 
         try:
             cmd = self._build_claude_command(message, user_id)
@@ -212,8 +243,12 @@ class ClaudeBridge:
                         content = data.get("message", {}).get("content", [])
                         for block in content:
                             block_type = block.get("type")
-                            if block_type == "tool_use" and on_tool_use:
-                                await on_tool_use(block.get("name", "unknown"), "started")
+                            if block_type == "tool_use":
+                                self._publish(
+                                    user_id, "tool", name=block.get("name", "unknown")
+                                )
+                                if on_tool_use:
+                                    await on_tool_use(block.get("name", "unknown"), "started")
                             elif block_type == "text":
                                 text = block.get("text", "")
                                 if not text or text == current_text:
@@ -227,6 +262,7 @@ class ClaudeBridge:
                                 current_text = text
                                 if new_text:
                                     response_buffer.append(new_text)
+                                    self._publish(user_id, "chunk", text=new_text)
                                     if on_chunk:
                                         await on_chunk(new_text)
                                     yield new_text
@@ -301,6 +337,7 @@ class ClaudeBridge:
             session.is_busy = False
             session.current_task = None
             session.process = None
+            self._publish(user_id, "done")
 
     async def _read_stream(
         self, stream: asyncio.StreamReader
