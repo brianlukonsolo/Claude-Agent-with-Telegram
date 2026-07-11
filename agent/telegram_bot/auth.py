@@ -4,8 +4,11 @@ Supports password-based authentication with session persistence.
 """
 
 import hmac
+import json
+import os
 import time
 import hashlib
+from pathlib import Path
 from typing import Optional, Set
 from dataclasses import dataclass
 import structlog
@@ -31,14 +34,17 @@ class AuthManager:
         session_timeout: Optional[int] = None,  # None = sessions never expire
         max_failed_attempts: int = 5,
         lockout_duration: int = 300,  # 5 minutes
+        persist_path: Optional[str] = None,  # survive container restarts
     ):
         self._password_hash = self._hash_password(auth_password)
         self._session_timeout = session_timeout
         self._max_failed_attempts = max_failed_attempts
         self._lockout_duration = lockout_duration
+        self._persist_path = Path(persist_path) if persist_path else None
 
         # Active sessions: user_id -> AuthSession
         self._sessions: dict[int, AuthSession] = {}
+        self._load_sessions()
 
         # Failed attempts tracking: user_id -> (count, first_attempt_time)
         self._failed_attempts: dict[int, tuple[int, float]] = {}
@@ -52,6 +58,47 @@ class AuthManager:
     def _hash_password(password: str) -> str:
         """Hash password for secure comparison."""
         return hashlib.sha256(password.encode()).hexdigest()
+
+    def _load_sessions(self) -> None:
+        """Restore persisted sessions (dropping any that expired)."""
+        if not self._persist_path or not self._persist_path.exists():
+            return
+        try:
+            data = json.loads(self._persist_path.read_text(encoding="utf-8"))
+            now = time.time()
+            for uid_str, s in data.items():
+                expires_at = s.get("expires_at")
+                if expires_at and now > expires_at:
+                    continue
+                user_id = int(uid_str)
+                self._sessions[user_id] = AuthSession(
+                    user_id=user_id,
+                    username=s.get("username"),
+                    authenticated_at=s.get("authenticated_at", now),
+                    expires_at=expires_at,
+                )
+            if self._sessions:
+                logger.info("Restored auth sessions", count=len(self._sessions))
+        except Exception as e:
+            logger.warning("Could not load persisted sessions", error=str(e))
+
+    def _save_sessions(self) -> None:
+        if not self._persist_path:
+            return
+        try:
+            data = {
+                str(uid): {
+                    "username": s.username,
+                    "authenticated_at": s.authenticated_at,
+                    "expires_at": s.expires_at,
+                }
+                for uid, s in self._sessions.items()
+            }
+            self._persist_path.parent.mkdir(parents=True, exist_ok=True)
+            self._persist_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.chmod(self._persist_path, 0o600)
+        except Exception as e:
+            logger.warning("Could not persist sessions", error=str(e))
 
     def verify_password(self, password: str) -> bool:
         """Constant-time password check (also used by the web UI login)."""
@@ -163,6 +210,7 @@ class AuthManager:
 
         # Clear failed attempts
         self._failed_attempts.pop(user_id, None)
+        self._save_sessions()
 
         logger.info("User authenticated successfully", user_id=user_id, username=username)
         return True, "Authentication successful! You can now use Claude."
@@ -185,6 +233,7 @@ class AuthManager:
         """End a user's session."""
         if user_id in self._sessions:
             del self._sessions[user_id]
+            self._save_sessions()
             logger.info("User logged out", user_id=user_id)
             return True
         return False

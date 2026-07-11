@@ -84,12 +84,14 @@ def main():
     effective_password = config.get("telegram", "auth_password") or auth_password
     timeout_minutes = int(config.get("telegram", "session_timeout_minutes") or 0)
 
-    # Initialize authentication
+    # Initialize authentication (sessions persist across restarts in the
+    # claude-config volume)
     init_auth(
         password=effective_password,
         session_timeout=timeout_minutes * 60 if timeout_minutes else None,
         max_failed_attempts=int(config.get("telegram", "max_failed_attempts")),
         lockout_duration=int(config.get("telegram", "lockout_duration_seconds")),
+        persist_path=os.path.expanduser("~/.claude/auth-sessions.json"),
     )
     logger.info("Authentication initialized")
 

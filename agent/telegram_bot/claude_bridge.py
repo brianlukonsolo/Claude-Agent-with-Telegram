@@ -48,8 +48,14 @@ class ClaudeBridge:
         # Active sessions per user
         self._sessions: dict[int, ClaudeSession] = {}
 
-        # Session ID storage for resume functionality
+        # Session ID storage for resume functionality — persisted so
+        # conversations survive container restarts (Claude's own history
+        # lives in ~/.claude, which is already a persistent volume)
         self._session_ids: dict[int, str] = {}
+        self._session_ids_path = Path(
+            os.path.expanduser("~/.claude/claude-session-ids.json")
+        )
+        self._load_session_ids()
 
         # Activity feed subscribers (web UI): queues receiving all events
         self._subscribers: set[asyncio.Queue] = set()
@@ -59,6 +65,28 @@ class ClaudeBridge:
             workspace=str(self.workspace_path),
             sandbox=sandbox_host,
         )
+
+    def _load_session_ids(self) -> None:
+        try:
+            if self._session_ids_path.exists():
+                data = json.loads(self._session_ids_path.read_text(encoding="utf-8"))
+                self._session_ids = {int(k): v for k, v in data.items()}
+                if self._session_ids:
+                    logger.info(
+                        "Restored Claude conversations", count=len(self._session_ids)
+                    )
+        except Exception as e:
+            logger.warning("Could not load session ids", error=str(e))
+
+    def _save_session_ids(self) -> None:
+        try:
+            self._session_ids_path.parent.mkdir(parents=True, exist_ok=True)
+            self._session_ids_path.write_text(
+                json.dumps({str(k): v for k, v in self._session_ids.items()}),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning("Could not persist session ids", error=str(e))
 
     def subscribe(self) -> asyncio.Queue:
         """Subscribe to the live activity feed (all users' events)."""
@@ -113,6 +141,7 @@ class ClaudeBridge:
 
         # Clear stored session ID
         self._session_ids.pop(user_id, None)
+        self._save_session_ids()
 
         logger.info("Session reset", user_id=user_id)
         return True
@@ -294,6 +323,7 @@ class ClaudeBridge:
                         session_id = data.get("session_id")
                         if session_id:
                             self._session_ids[user_id] = session_id
+                            self._save_session_ids()
                             logger.info(
                                 "Session ID stored",
                                 user_id=user_id,

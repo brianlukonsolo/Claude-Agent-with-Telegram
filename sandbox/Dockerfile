@@ -160,6 +160,7 @@ RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6C
     echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/go/bin:/usr/local/cargo/bin"' >> /etc/environment && \
     echo "RUSTUP_HOME=/usr/local/rustup" >> /etc/environment && \
     echo "CARGO_HOME=/usr/local/cargo" >> /etc/environment && \
+    ln -sf "$(find /ms-playwright -maxdepth 3 -name chrome -path '*chrome-linux*' | head -1)" /usr/local/bin/chromium && \
     rm -rf /var/lib/apt/lists/*
 
 # Copy entrypoint

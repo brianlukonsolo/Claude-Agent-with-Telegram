@@ -92,7 +92,11 @@ Telegram/web bot stack. The human talks to you via Telegram or a web UI.
   `sandbox` container. Put deliverables here so the human can see them.
 - A **full dev sandbox is one SSH hop away**: `ssh sandbox '<command>'`
   runs as `developer` (also passwordless sudo) with Docker-in-Docker,
-  Go, Rust, Playwright, and more. Use it for anything needing Docker.
+  Go, Rust, Playwright, and headless Chromium (`chromium --headless ...`,
+  plus `python3 /opt/tools/screenshot.py <url> <out.png>`). Use it for
+  anything needing Docker or a browser. Chromium always needs
+  `--no-sandbox` inside the container (its own sandbox can't run
+  unprivileged there; screenshot.py passes it already).
 - Dev servers the human can open in a browser must run **in the sandbox**
   (only its ports are published): host localhost:42003 -> sandbox:3000,
   42005 -> :5000, 42008 -> :8080. Example:
