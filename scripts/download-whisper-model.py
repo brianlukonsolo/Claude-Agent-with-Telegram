@@ -42,6 +42,12 @@ FALLBACK_FILES = [
     "tokenizer.json",
     "vocabulary.json",
 ]
+# Preferred source: this project's own GitHub release (fast, no HF rate
+# limits). Works for private repos via the asset API + a GitHub token
+# (GITHUB_TOKEN env / .env, or Git Credential Manager). Hugging Face
+# remains the fallback.
+GITHUB_REPO = "brianlukonsolo/Claude-Agent-with-Telegram"
+RELEASE_TAG = "whisper-large-v3-turbo"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEST = PROJECT_ROOT / "sandbox" / "whisper" / MODEL_NAME
 STAGING = Path(tempfile.gettempdir()) / f"whisper-{MODEL_NAME}-download"
@@ -58,16 +64,53 @@ def resolve_repo() -> str:
         return FALLBACK_REPO
 
 
-def token_from_env_file() -> str:
-    """Pick up HF_TOKEN from the project's .env, if present."""
+def token_from_env_file(key: str) -> str:
+    """Pick up a token from the project's .env, if present."""
     env_file = PROJECT_ROOT / ".env"
     if not env_file.is_file():
         return ""
     for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
-        if line.startswith("HF_TOKEN=") and not line.startswith("#"):
+        if line.startswith(f"{key}=") and not line.startswith("#"):
             return line.split("=", 1)[1].strip().strip('"').strip("'")
     return ""
+
+
+def github_token() -> str:
+    """GitHub token from env, .env, or Git Credential Manager."""
+    token = os.environ.get("GITHUB_TOKEN", "") or token_from_env_file("GITHUB_TOKEN")
+    if token and "xxxx" not in token:
+        return token
+    try:
+        result = subprocess.run(
+            ["git", "credential", "fill"],
+            input="protocol=https\nhost=github.com\n\n",
+            capture_output=True, text=True, timeout=15,
+        )
+        for line in result.stdout.splitlines():
+            if line.startswith("password="):
+                return line.split("=", 1)[1]
+    except Exception:
+        pass
+    return ""
+
+
+def release_assets(gh_token: str) -> dict:
+    """{filename: (asset_id, size)} from the project release; {} if the
+    release is unreachable (no token for a private repo, offline, ...)."""
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{RELEASE_TAG}"
+    request = urllib.request.Request(url)
+    if gh_token:
+        request.add_header("Authorization", f"Bearer {gh_token}")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            info = json.load(response)
+        return {
+            a["name"]: (a["id"], int(a["size"])) for a in info.get("assets", [])
+        }
+    except Exception as e:
+        print(f"Project release unavailable ({e}); will use Hugging Face.")
+        return {}
 
 
 def list_repo_files(repo: str, token: str) -> list[tuple[str, int]]:
@@ -156,9 +199,12 @@ class ProgressReporter(threading.Thread):
                 print(f"  {now / 1e6:7.0f} MB  {speed:6.1f} MB/s", flush=True)
 
 
-def curl_download(url: str, dest: Path, token: str, resume: bool) -> None:
+def curl_download(url: str, dest: Path, headers: list, resume: bool) -> bool:
     """Download with curl: fail on stall (<10KB/s for 30s), resume partial
-    output, retry up to MAX_ATTEMPTS."""
+    output, retry up to MAX_ATTEMPTS. Returns False if the URL is a dead
+    end (404 etc.) so the caller can try another source. curl drops the
+    Authorization header on cross-host redirects, so tokens don't leak
+    to the CDN hosts these URLs redirect to."""
     cmd = [
         "curl", "-sS", "-L", "--fail",
         "--connect-timeout", "15",
@@ -169,21 +215,25 @@ def curl_download(url: str, dest: Path, token: str, resume: bool) -> None:
     ]
     if resume:
         cmd[1:1] = ["-C", "-"]
-    if token:
-        cmd[1:1] = ["-H", f"Authorization: Bearer {token}"]
+    for header in headers:
+        cmd[1:1] = ["-H", header]
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         result = subprocess.call(cmd)
         if result == 0:
-            return
+            return True
+        if result == 22:  # HTTP error (e.g. 404) — retrying won't help
+            return False
         if attempt == MAX_ATTEMPTS:
-            sys.exit(f"Giving up after {MAX_ATTEMPTS} attempts (curl exit {result}).")
+            print(f"  giving up on {url} after {MAX_ATTEMPTS} attempts.")
+            return False
         print(
             f"  connection stalled/dropped (curl exit {result}) — "
             f"retrying ({attempt}/{MAX_ATTEMPTS}), progress is kept...",
             flush=True,
         )
         time.sleep(3)
+    return False
 
 
 def main():
@@ -210,7 +260,13 @@ def main():
         print("Using Hugging Face token.")
 
     repo = resolve_repo()
-    files = list_repo_files(repo, token)
+    gh_token = github_token()
+    assets = release_assets(gh_token)
+    if assets:
+        print("Using the project's GitHub release as the primary source.")
+        files = [(name, size) for name, (_, size) in sorted(assets.items())]
+    else:
+        files = list_repo_files(repo, token)
     total_bytes = sum(size for _, size in files)
 
     STAGING.mkdir(parents=True, exist_ok=True)
@@ -231,11 +287,32 @@ def main():
             target = STAGING / filename
             if target.is_file() and size and target.stat().st_size == size:
                 continue  # already complete
-            url = f"https://huggingface.co/{repo}/resolve/main/{filename}"
             big = size > 10 * 1024 * 1024
             part = STAGING / (filename + ".part") if big else target
             target.parent.mkdir(parents=True, exist_ok=True)
-            curl_download(url, part, token, resume=big)
+            # Both sources serve byte-identical files, so a partial from
+            # one can safely resume from the other
+            sources = []
+            if filename in assets:
+                asset_id, _ = assets[filename]
+                asset_headers = ["Accept: application/octet-stream"]
+                if gh_token:
+                    asset_headers.append(f"Authorization: Bearer {gh_token}")
+                sources.append((
+                    f"https://api.github.com/repos/{GITHUB_REPO}/releases/assets/{asset_id}",
+                    asset_headers,
+                ))
+            hf_headers = [f"Authorization: Bearer {token}"] if token else []
+            sources.append((
+                f"https://huggingface.co/{repo}/resolve/main/{filename}",
+                hf_headers,
+            ))
+            for url, headers in sources:
+                if curl_download(url, part, headers, resume=big):
+                    break
+                print(f"  {url.split('/')[2]} unavailable for {filename}, trying next source...")
+            else:
+                sys.exit(f"Could not download {filename} from any source.")
             if big:
                 if size and part.stat().st_size != size:
                     sys.exit(
