@@ -11,9 +11,9 @@ Your own always-on **Claude Code agent**, reachable from anywhere via **Telegram
 | | |
 |---|---|
 | 💬 **Chat from anywhere** | Talk to Claude Code via Telegram or the web UI — conversations persist until you `/reset` |
-| 🎙️ **Voice notes** | Transcribed locally with **Whisper large-v3** (no extra API keys), then answered by Claude |
+| 🎙️ **Voice notes** | Transcribed locally with **Whisper large-v3-turbo** (no extra API keys), then answered by Claude |
 | 📸 **Photos & files** | Send images or attachments — Claude can look at them and work on them; captions become instructions |
-| 🖥️ **Web UI** | Chat, file browser with previews & uploads, live terminal, and runtime settings at `http://localhost:8090` |
+| 🖥️ **Web UI** | Chat, file browser with previews & uploads, live terminal, and runtime settings at `http://localhost:42001` |
 | 🧰 **Full dev sandbox** | Ubuntu with Python, Node, Go, Rust, Docker-in-Docker, GitHub CLI, and Playwright |
 | 📷 **Screenshots** | `/screenshot <url>` renders any page headlessly and sends you the PNG |
 | ⚙️ **Runtime settings** | Change the Claude model, system prompt, and auth policy live — no restart needed |
@@ -34,14 +34,14 @@ Two containers, one shared workspace:
 │  │                 │         │                      │ │
 │  │ • Telegram bot  │         │ • Ubuntu dev env     │ │
 │  │ • Claude Code   │         │ • Node/Python/Go/Rust│ │
-│  │ • Web UI :8090  │         │ • Docker-in-Docker   │ │
+│  │ • Web UI :42001 │         │ • Docker-in-Docker   │ │
 │  │ • runs as node  │         │ • Playwright 📷      │ │
 │  │   (non-root) 🔒 │         │ • Whisper 🎙️        │ │
 │  └────────┬────────┘         └──────────┬───────────┘ │
 │           └───────── /workspace ────────┘             │
 └──────────────────────────────────────────────────────┘
             ▲                        ▲
-            │ Telegram API           │ http://localhost:8090
+            │ Telegram API           │ http://localhost:42001
         📱 Your phone            🖥️ Your browser
 ```
 
@@ -57,11 +57,12 @@ Already have your tokens? The short version:
 
 ```bash
 cp .env.example .env    # fill in your API key, bot token, and a password
-docker-compose build    # first build downloads browsers + ~3GB Whisper model ☕
+python scripts/download-whisper-model.py   # one-time: bundle the ~1.6GB Whisper model
+docker-compose build    # first build still downloads dev toolchains + browsers ☕
 docker-compose up -d
 ```
 
-Then `/auth your-password` on Telegram, or open **http://localhost:8090** 🖥️.
+Then `/auth your-password` on Telegram, or open **http://localhost:42001** 🖥️.
 
 First time? Follow the full walkthrough below. 👇
 
@@ -101,6 +102,8 @@ There's no password to "get" — **you make one up**. 🎲 It guards both the Te
 openssl rand -base64 24
 ```
 
+Prefer it done for you? 🤝 Run `./scripts/local-setup.sh` after step 5️⃣ — it offers to generate one and writes it into `.env` automatically (then builds the containers too). And later, the web UI's ⚙️ Settings tab has a 🎲 button for rotating it.
+
 Save it somewhere safe (password manager 🗝️).
 
 ### 5️⃣ Configure the environment
@@ -124,9 +127,15 @@ TELEGRAM_AUTH_PASSWORD=your-password   # from step 4️⃣
 ### 6️⃣ Build and start
 
 ```bash
-docker-compose build   # ☕ 10–30 min the first time: dev toolchains, browsers, ~3GB Whisper model
+# One-time: download the Whisper voice model (~1.6GB) so it gets bundled
+# into the image — rebuilds never re-download it 🎙️
+python scripts/download-whisper-model.py
+
+docker-compose build   # ☕ 10–30 min the first time: dev toolchains, browsers
 docker-compose up -d   # 🚀 start in the background
 ```
+
+> ⏭️ Skipped the model download? Voice notes still work — the sandbox fetches the model itself on the first transcription instead.
 
 Check that both containers are happy:
 
@@ -146,7 +155,7 @@ From here you can just chat, or send a 🎙️ voice note, 📸 photo, or 📎 f
 
 ### 8️⃣ Open the web UI
 
-1. Browse to **http://localhost:8090** 🖥️
+1. Browse to **http://localhost:42001** 🖥️
 2. Log in with the **same password**
 3. You get four tabs: 💬 Chat · 📂 Files · 🧑‍💻 Terminal · ⚙️ Settings
 
@@ -155,7 +164,7 @@ From here you can just chat, or send a 🎙️ voice note, 📸 photo, or 📎 f
 Localhost not enough? Start the bundled Kong TLS proxy — see [🦍 Exposing the Web UI with Kong](#-exposing-the-web-ui-with-kong-tls):
 
 ```bash
-docker compose --profile proxy up -d    # then browse https://<your-host>:8443 🔒
+docker compose --profile proxy up -d    # then browse https://<your-host>:42443 🔒
 ```
 
 ### 🔟 Everyday operations
@@ -188,7 +197,7 @@ docker-compose pull && docker-compose build && docker-compose up -d   # ⬆️ u
 
 ### 🎙️📸📎 Just send media — no commands needed
 
-- **Voice note** → transcribed with Whisper large-v3, echoed back as 🎤 *"your words"*, then answered by Claude. Expect ~1–2 min of processing per 30 s of audio on CPU. ⏳
+- **Voice note** → transcribed with Whisper large-v3-turbo, echoed back as 🎤 *"your words"*, then answered by Claude. Typically ~5–15 s of processing per 30 s of audio on CPU. ⚡
 - **Photo** → saved to `/workspace/uploads/`, Claude looks at it. The caption is the instruction ("what's wrong with this screenshot?").
 - **File attachment** → saved to `/workspace/uploads/`. With a caption, Claude gets to work immediately; without one, you get the path back. (Telegram bots can download files up to 20 MB.)
 
@@ -196,7 +205,7 @@ docker-compose pull && docker-compose build && docker-compose up -d   # ⬆️ u
 
 ## 🖥️ Web UI
 
-Open **http://localhost:8090** and log in with your auth password:
+Open **http://localhost:42001** and log in with your auth password:
 
 - 💬 **Chat** — live-streaming conversation with tool-use indicators, cancel & reset. Independent session from your Telegram chat.
 - 📂 **Files** — browse `/workspace`, preview text files, download anything, upload with a click.
@@ -219,12 +228,12 @@ Out of the box the web UI is **localhost-only**. To reach it from other devices 
 docker compose --profile proxy up -d
 ```
 
-Then browse to **https://\<your-host\>:8443** 🔒
+Then browse to **https://\<your-host\>:42443** 🔒
 
 How it works:
 
 - 🐣 A **transient `cert-init` container** generates a self-signed certificate into the `kong-certs` volume and exits — it's skipped on later starts while the cert is valid, and auto-regenerates within 30 days of expiry. No cert tooling needed on your machine.
-- 🦍 **Kong (DB-less)** terminates TLS on `:8443` and proxies to the agent over the internal Docker network — the agent's own port stays bound to localhost. Config is one declarative file: [`proxy/kong.yml`](proxy/kong.yml).
+- 🦍 **Kong (DB-less)** terminates TLS on host port `42443` and proxies to the agent over the internal Docker network — the agent's own port stays bound to localhost. Config is one declarative file: [`proxy/kong.yml`](proxy/kong.yml).
 - 🚦 A **rate-limiting plugin** (120 req/min per IP) shields the login endpoint; an `ip-restriction` example is included, commented out — recommended if you're on a LAN/VPN.
 - 🔇 Kong's **admin API is disabled** (`KONG_ADMIN_LISTEN=off`) — the mounted file is the only configuration surface.
 - 🍪 Session cookies are automatically marked `Secure` when served via TLS.
@@ -245,7 +254,7 @@ All environment variables (set in `.env`):
 | `GITHUB_TOKEN` | ➖ | Private repo access via `gh` in the sandbox |
 | `SANDBOX_HOST` / `SANDBOX_SSH_PORT` | ➖ | Sandbox address (defaults: `sandbox` / `22`) |
 | `WORKSPACE_PATH` | ➖ | Shared workspace (default `/workspace`) |
-| `WEB_HOST` / `WEB_PORT` | ➖ | Web UI bind (defaults: `0.0.0.0` / `8090`) |
+| `WEB_HOST` / `WEB_PORT` | ➖ | Web UI bind *inside the container* (defaults: `0.0.0.0` / `8090`) — the host port (`42001`) is set in `docker-compose.yml` |
 
 ---
 
@@ -255,7 +264,7 @@ All environment variables (set in `.env`):
 
 - 🧍 **Non-root agent** — the bot and Claude run as the unprivileged `node` user; the entrypoint drops privileges with `gosu` after fixing volume ownership.
 - 🧢 **Dropped capabilities** — the agent container runs with `cap_drop: ALL` (plus the five caps the entrypoint needs) and `no-new-privileges`.
-- 🏠 **Localhost-only ports** — the web UI (8090) and sandbox dev ports (3000/5000/8080) bind to `127.0.0.1`. To expose the web UI further, use the bundled Kong TLS proxy (see [above](#-exposing-the-web-ui-with-kong-tls)). 🚧
+- 🏠 **Localhost-only, uncommon ports** — the web UI (42001) and sandbox dev ports (42003/42005/42008) bind to `127.0.0.1` on a `42xxx` block that won't clash with typical dev stacks. To expose the web UI further, use the bundled Kong TLS proxy on 42443 (see [above](#-exposing-the-web-ui-with-kong-tls)). 🚧
 - 🔑 **Key-only SSH** — ed25519 keys generated at first boot; sshd allows only `developer`, no root login, no password auth, no TCP/X11/agent forwarding, max 3 auth tries.
 - 🐳 **No host Docker socket** — Docker-in-Docker runs an *isolated* daemon inside the sandbox (this is why it's `privileged`). Your host's Docker is never mounted. Remove `privileged: true` from `docker-compose.yml` if you don't need Docker in the sandbox.
 - ⏱️ **Auth hygiene** — constant-time password comparison, per-user lockouts on Telegram, per-IP rate limiting on web logins, `/auth` messages deleted after reading.
@@ -282,7 +291,7 @@ cd deploy && ./azure-deploy.sh deploy
 | 🤐 Bot doesn't answer | `docker-compose logs -f agent` — bad token and missing env vars are logged at startup |
 | 🔌 "sandbox offline" in web UI | `docker-compose logs sandbox` — SSH key exchange happens in the first ~10 s |
 | 📷 Screenshots fail | Chromium errors in sandbox logs; try `docker-compose restart sandbox` |
-| 🎙️ Transcription slow | Normal on CPU — switch `"large-v3"` to `"distil-large-v3"` in `sandbox/tools/transcribe.py` for ~4× speed |
+| 🎙️ Transcription slow | Give the sandbox more CPUs, or set `WHISPER_MODEL=medium` (or `small`) in the sandbox's `/etc/environment` for speed over accuracy |
 | 🔒 Locked out of web UI | Wait 5 minutes (rate limit), or restart the agent to clear sessions |
 | 🔑 Forgot a changed password | Delete `agent-settings.json` from the `claude-config` volume → falls back to `.env` |
 

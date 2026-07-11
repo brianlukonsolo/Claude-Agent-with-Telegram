@@ -65,3 +65,7 @@ htmlcov/
 *.tar
 *.tar.gz
 *.zip
+
+# Bundled Whisper model weights (download: scripts/download-whisper-model.py)
+sandbox/whisper/*
+!sandbox/whisper/README.md

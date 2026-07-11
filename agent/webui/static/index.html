@@ -197,8 +197,11 @@ Each command is a fresh shell (cd does not persist between commands).
         <legend>Telegram bot</legend>
         <div class="field">
           <label for="sPassword">Auth password</label>
-          <input type="password" id="sPassword" placeholder="(unchanged)" autocomplete="new-password">
-          <div class="hint">Used for both Telegram /auth and this web UI. Leave blank to keep the current one. Delete the settings file in the claude-config volume to fall back to the env value.</div>
+          <div style="display:flex; gap:8px">
+            <input type="password" id="sPassword" placeholder="(unchanged)" autocomplete="new-password">
+            <button class="btn" id="sGenPassword" type="button" title="Generate a strong random password">🎲</button>
+          </div>
+          <div class="hint">Used for both Telegram /auth and this web UI. Leave blank to keep the current one. Click 🎲 to generate a strong one — it's revealed so you can copy it before saving. Delete the settings file in the claude-config volume to fall back to the env value.</div>
         </div>
         <div class="field">
           <label for="sTimeout">Session timeout (minutes, 0 = never expire)</label>
@@ -493,6 +496,15 @@ async function loadSettings() {
     $("sLockout").value = s.telegram.lockout_duration_seconds;
   } catch (err) { /* handled */ }
 }
+
+$("sGenPassword").addEventListener("click", () => {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const rand = new Uint32Array(32);
+  crypto.getRandomValues(rand);
+  const input = $("sPassword");
+  input.type = "text";  // reveal so it can be copied before saving
+  input.value = Array.from(rand, (x) => chars[x % chars.length]).join("");
+});
 
 $("settingsSave").addEventListener("click", async () => {
   const msg = $("settingsMsg");

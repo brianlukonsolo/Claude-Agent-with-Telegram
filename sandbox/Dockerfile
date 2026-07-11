@@ -50,10 +50,11 @@ RUN apt-get update && apt-get install -y \
 RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
     update-alternatives --install /usr/bin/python python /usr/bin/python3.11 1
 
-# Install Node.js 20
+# Install Node.js 20 (ships with a compatible npm; don't upgrade npm to
+# latest — npm 12+ requires Node 22+ and breaks this build)
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
     apt-get install -y nodejs && \
-    npm install -g npm@latest pnpm yarn && \
+    npm install -g pnpm yarn && \
     rm -rf /var/lib/apt/lists/*
 
 # Install Go 1.21
@@ -94,15 +95,19 @@ RUN pip3 install playwright && \
     chmod -R a+rX /ms-playwright && \
     echo "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" >> /etc/environment
 
-# Install faster-whisper for voice transcription (Whisper large-v3, the
-# most accurate model). Weights (~3GB) are baked in at build time so the
-# first voice note doesn't wait on a download; stored in a world-readable
-# path because transcription runs as the 'developer' user over SSH.
+# Voice transcription: Whisper large-v3-turbo (near large-v3 accuracy at
+# ~8x the speed). The weights (~1.6GB) are bundled from sandbox/whisper/
+# — download them once with scripts/download-whisper-model.py; builds
+# never re-download. Stored world-readable because transcription runs as
+# the 'developer' user over SSH (which is also why the settings go in
+# /etc/environment).
 ENV WHISPER_MODEL_DIR=/opt/whisper-models
-RUN pip3 install faster-whisper && \
-    python3 -c "from faster_whisper import WhisperModel; WhisperModel('large-v3', device='cpu', compute_type='int8', download_root='/opt/whisper-models')" && \
+ENV WHISPER_MODEL=/opt/whisper-models/large-v3-turbo
+COPY whisper/ /opt/whisper-models/
+RUN pip3 install "faster-whisper>=1.1.0" && \
     chmod -R a+rX /opt/whisper-models && \
-    echo "WHISPER_MODEL_DIR=/opt/whisper-models" >> /etc/environment
+    echo "WHISPER_MODEL_DIR=/opt/whisper-models" >> /etc/environment && \
+    echo "WHISPER_MODEL=/opt/whisper-models/large-v3-turbo" >> /etc/environment
 
 # Configure SSH server: key-only auth for the developer user, no root
 # login, no forwarding, tight auth limits

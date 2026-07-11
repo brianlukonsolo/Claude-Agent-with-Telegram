@@ -457,7 +457,7 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     path = _save_to_workspace(file_data, f"voice_{int(time.time())}.oga", subdir=".voice")
 
-    # Whisper large-v3 on CPU: allow plenty of time for long recordings
+    # Generous ceiling so long recordings can finish on CPU
     returncode, stdout, stderr = await get_bridge().execute_ssh_command(
         f"python3 /opt/tools/transcribe.py '{path}'",
         timeout=600,

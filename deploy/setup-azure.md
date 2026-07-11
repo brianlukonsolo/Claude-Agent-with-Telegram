@@ -38,7 +38,7 @@ This will:
 1. 📦 Create an Azure resource group
 2. 💾 Create a storage account with file shares
 3. 🗃️ Create a container registry
-4. 🏗️ Build and push Docker images — ⏳ *the sandbox image is large (browsers + the ~3 GB Whisper model), so the first push takes a while*
+4. 🏗️ Build and push Docker images — ⏳ *the sandbox image is large (browsers + the ~1.6 GB Whisper model), so the first push takes a while*
 5. 🚢 Deploy the container group
 
 ### 3️⃣ Start Using
@@ -91,7 +91,7 @@ Edit `azure-deploy.sh` and modify the container resources:
 resources:
   requests:
     cpu: 2.0         # Increase CPU (faster voice transcription!)
-    memoryInGb: 8.0  # Keep ≥8 GB for the sandbox — Whisper large-v3 needs ~3 GB
+    memoryInGb: 8.0  # Whisper turbo needs ~2 GB; 6 GB works if you want to save cost
 ```
 
 ### 🧩 Add Custom Tools
@@ -147,9 +147,9 @@ To reduce costs:
 
 ### 🎙️ Voice notes slow or failing
 
-1. Transcription with Whisper large-v3 on CPU takes ~1–2 min per 30 s of audio — this is normal
-2. If it fails outright, check the sandbox has ≥8 GB memory
-3. For speed, switch to `"distil-large-v3"` in `sandbox/tools/transcribe.py`
+1. Transcription with Whisper large-v3-turbo on CPU takes ~5–15 s per 30 s of audio; long recordings take proportionally longer
+2. If it fails outright, check the sandbox has ≥6 GB memory
+3. For more speed, set `WHISPER_MODEL=medium` (or `small`) in the sandbox's `/etc/environment`
 
 ## 🏗️ Architecture
 

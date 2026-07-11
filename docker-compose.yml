@@ -19,8 +19,10 @@ services:
       - claude-config:/home/node/.claude
     ports:
       # Web UI — bound to localhost only; put TLS/a reverse proxy in
-      # front before exposing it beyond this machine
-      - "127.0.0.1:8090:8090"
+      # front before exposing it beyond this machine.
+      # Host ports use an uncommon 42xxx block to avoid clashing with
+      # other projects (container ports are unchanged).
+      - "127.0.0.1:42001:8090"
     # Hardening: the entrypoint starts as root only to fix volume
     # ownership, then drops to the unprivileged 'node' user via gosu
     security_opt:
@@ -64,12 +66,12 @@ services:
       - sandbox-ssh:/home/developer/.ssh
       - sandbox-ssh-pub:/agent-pubkey  # Read agent's public key from here
     ports:
-      # Dev servers — bound to localhost only; change to "3000:3000" etc.
+      # Dev servers — bound to localhost only; drop the "127.0.0.1:" prefix
       # if you need access from other devices on your network
-      - "127.0.0.1:3000:3000"   # Dev server
-      - "127.0.0.1:5000:5000"   # Flask/FastAPI
-      - "127.0.0.1:8080:8080"   # Generic web
-    mem_limit: 8g   # Whisper large-v3 needs ~3GB while transcribing
+      - "127.0.0.1:42003:3000"   # Dev server        → http://localhost:42003
+      - "127.0.0.1:42005:5000"   # Flask/FastAPI     → http://localhost:42005
+      - "127.0.0.1:42008:8080"   # Generic web       → http://localhost:42008
+    mem_limit: 8g   # headroom for builds/browsers; Whisper turbo uses ~2GB
     cpus: 4
     pids_limit: 4096
     networks:
@@ -117,7 +119,7 @@ services:
       - ./proxy/kong.yml:/kong/kong.yml:ro
       - kong-certs:/certs:ro
     ports:
-      - "8443:8443"   # HTTPS entry point (all interfaces, by design)
+      - "42443:8443"   # HTTPS entry point (all interfaces, by design)
     security_opt:
       - no-new-privileges:true
     depends_on:
