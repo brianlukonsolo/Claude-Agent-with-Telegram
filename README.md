@@ -125,6 +125,8 @@ TELEGRAM_AUTH_PASSWORD=your-password   # from step 4️⃣
 
 `GITHUB_TOKEN` is optional (private repo access) — leave the rest as-is.
 
+> ⚠️ **The `.env` file is required** — without it, `docker-compose` prints `"variable is not set"` warnings and the agent container exits immediately. It's gitignored (it holds your secrets), so every fresh clone needs this step.
+
 ### 6️⃣ Build and start
 
 ```bash
@@ -288,6 +290,7 @@ cd deploy && ./azure-deploy.sh deploy
 
 | Symptom | Check |
 |---|---|
+| ⚠️ `"variable is not set"` warnings / agent exits instantly | You haven't created `.env` — run `cp .env.example .env` and fill in the three required values (step 5️⃣) |
 | 🤐 Bot doesn't answer | `docker-compose logs -f agent` — bad token and missing env vars are logged at startup |
 | 🔌 "sandbox offline" in web UI | `docker-compose logs sandbox` — SSH key exchange happens in the first ~10 s |
 | 📷 Screenshots fail | Chromium errors in sandbox logs; try `docker-compose restart sandbox` |
