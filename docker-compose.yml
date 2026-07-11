@@ -77,11 +77,14 @@ services:
     networks:
       - claude-network
     healthcheck:
-      test: ["CMD", "nc", "-z", "localhost", "22"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
+      # Check the listening socket passively (netstat) instead of probing
+      # with nc — TCP probes make sshd log "kex_exchange_identification:
+      # Connection closed" on every check
+      test: ["CMD-SHELL", "netstat -ltn | grep -q ':22 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
 
   # ---- Optional TLS front door (enable with: --profile proxy) ----------

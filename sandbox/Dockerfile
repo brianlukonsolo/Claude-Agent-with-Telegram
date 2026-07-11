@@ -146,8 +146,9 @@ WORKDIR /workspace
 # Expose ports
 EXPOSE 22 3000 5000 8080
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD nc -z localhost 22 || exit 1
+# Health check: verify sshd's listening socket without connecting to it
+# (TCP probes spam the logs with kex_exchange_identification errors)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD netstat -ltn | grep -q ':22 ' || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]
