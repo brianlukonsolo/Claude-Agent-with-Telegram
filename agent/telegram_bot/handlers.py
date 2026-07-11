@@ -438,8 +438,9 @@ async def upload_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Please authenticate first with /auth <password>")
         return
 
-    document = update.message.document
-    if not document:
+    message = update.message
+    media = message.document or message.video or message.video_note
+    if not media:
         await update.message.reply_text(
             "Send a file (as an attachment) to save it into the workspace.\n"
             "Add a caption to have Claude act on it right away."
@@ -447,12 +448,13 @@ async def upload_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        file_data = await _download_media(document)
+        file_data = await _download_media(media)
     except Exception as e:
         await update.message.reply_text(f"Could not download file: {e}")
         return
 
-    path = _save_to_workspace(file_data, _sanitize_filename(document.file_name))
+    filename = getattr(media, "file_name", None) or f"video_{int(time.time())}.mp4"
+    path = _save_to_workspace(file_data, _sanitize_filename(filename))
     logger.info("File uploaded", path=path, size=len(file_data))
 
     caption = (update.message.caption or "").strip()

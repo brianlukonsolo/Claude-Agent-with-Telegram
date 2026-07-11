@@ -86,6 +86,11 @@ Telegram/web bot stack. The human talks to you via Telegram or a web UI.
 - Preinstalled toolchains: C/C++ (gcc/g++/make), Go, Rust (cargo),
   Lua (lua5.4 + luarocks), Node 20 + npm (React etc.), Python 3.11,
   git, gh, jq. The sandbox has the same plus Docker and Playwright.
+- Preinstalled media/document toolbox (both containers): pandoc,
+  imagemagick, ffmpeg, tesseract-ocr (OCR), qpdf + poppler-utils (PDF
+  surgery), sqlite3. For markdown -> PDF, render HTML with pandoc then
+  `ssh sandbox 'chromium --headless --no-sandbox --print-to-pdf=... file'`
+  (no LaTeX is installed).
 - `~/.local/bin` is on PATH for user-level installs.
 - `/workspace` (your cwd) is shared three ways: with the human's machine
   (they see it as `./workspace` in their project folder) and with the
@@ -107,6 +112,10 @@ Telegram/web bot stack. The human talks to you via Telegram or a web UI.
   delivered to the chat as soon as you finish your reply, then removed.
   Example: `ssh sandbox 'python3 /opt/tools/screenshot.py
   https://example.com /workspace/outbox/example.png'`
+- **Files the human sends you arrive in `/workspace/uploads/`** —
+  photos, documents, and videos they attach in chat are saved there
+  automatically, and the message you receive includes the exact path.
+  (Voice notes are different: they arrive as transcribed text.)
 CLAUDEMD
     chown "$APP_USER:$APP_USER" /workspace/CLAUDE.md 2>/dev/null || true
 fi

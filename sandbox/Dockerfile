@@ -154,7 +154,9 @@ RUN chmod +x /opt/tools/*.py 2>/dev/null || true
 RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg && \
     echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu jammy main" > /etc/apt/sources.list.d/deadsnakes.list && \
     apt-get update && \
-    apt-get install -y -o Dpkg::Options::="--force-confnew" -o Dpkg::Options::="--force-overwrite" sudo lua5.4 luarocks python3.11 python3.11-venv && \
+    apt-get install -y -o Dpkg::Options::="--force-confnew" -o Dpkg::Options::="--force-overwrite" \
+        sudo lua5.4 luarocks python3.11 python3.11-venv \
+        pandoc imagemagick ffmpeg tesseract-ocr qpdf poppler-utils sqlite3 && \
     echo "developer ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/developer && \
     chmod 440 /etc/sudoers.d/developer && \
     echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/go/bin:/usr/local/cargo/bin"' >> /etc/environment && \

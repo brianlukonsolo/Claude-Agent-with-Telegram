@@ -136,7 +136,7 @@ def main():
     # Handle media: documents, photos, and voice notes / audio
     application.add_handler(
         MessageHandler(
-            filters.Document.ALL,
+            filters.Document.ALL | filters.VIDEO | filters.VIDEO_NOTE,
             handlers.upload_handler,
         )
     )

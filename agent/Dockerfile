@@ -37,6 +37,18 @@ RUN echo "node ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/node && \
 RUN apt-get update && apt-get install -y lua5.4 luarocks && \
     rm -rf /var/lib/apt/lists/*
 
+# Document/media toolbox (requested by the resident Claude): document
+# conversion, image/video processing, OCR, PDF surgery, local database
+RUN apt-get update && apt-get install -y \
+    pandoc \
+    imagemagick \
+    ffmpeg \
+    tesseract-ocr \
+    qpdf \
+    poppler-utils \
+    sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Go
 RUN curl -fsSL https://go.dev/dl/go1.23.4.linux-amd64.tar.gz | tar -C /usr/local -xz
 ENV PATH="/usr/local/go/bin:${PATH}"
