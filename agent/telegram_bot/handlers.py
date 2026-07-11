@@ -328,12 +328,17 @@ async def process_claude_message(
             await response_msg.edit_text(
                 format_telegram_html(text), parse_mode=ParseMode.HTML
             )
-        except Exception:
-            # Fallback to plain text if the converted HTML is rejected
+        except Exception as e:
+            # Fallback to plain text if the converted HTML is rejected —
+            # log it so formatting regressions are visible, but ignore
+            # the routine "message is not modified" case
+            if "not modified" not in str(e).lower():
+                logger.warning("HTML formatting rejected", error=str(e))
             try:
                 await response_msg.edit_text(text)
-            except Exception as e:
-                logger.warning("Failed to update message", error=str(e))
+            except Exception as e2:
+                if "not modified" not in str(e2).lower():
+                    logger.warning("Failed to update message", error=str(e2))
 
     try:
         # Process the message through Claude
@@ -353,11 +358,16 @@ async def process_claude_message(
         # MAX - 50, so the continuation must use the same thresholds.
         full_response = "".join(response_buffer)
         if len(full_response) > TELEGRAM_MAX_LENGTH - 50:
-            # Already sent truncated version, send the rest
+            # Already sent truncated version, send the rest — splitting at
+            # paragraph/line boundaries so markdown pairs aren't cut in half
             remaining = full_response[TELEGRAM_MAX_LENGTH - 100:]
             while remaining:
                 chunk = remaining[:TELEGRAM_MAX_LENGTH]
-                remaining = remaining[TELEGRAM_MAX_LENGTH:]
+                if len(remaining) > TELEGRAM_MAX_LENGTH:
+                    cut = max(chunk.rfind("\n\n"), chunk.rfind("\n"))
+                    if cut > TELEGRAM_MAX_LENGTH // 2:
+                        chunk = chunk[:cut]
+                remaining = remaining[len(chunk):]
                 try:
                     await update.message.reply_text(
                         format_telegram_html(chunk), parse_mode=ParseMode.HTML
