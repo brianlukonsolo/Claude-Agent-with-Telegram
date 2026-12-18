@@ -1,3 +1,9 @@
+<p align="center"><img src="docs/site/logo.svg" width="90" alt="Claude Agent with Telegram project mark"></p>
+
+<p align="center">🌐 <strong><a href="https://brianlukonsolo.github.io/Claude-Agent-with-Telegram/">Open the live project page →</a></strong></p>
+
+<p align="center"><img src="docs/site/preview.gif" width="800" alt="Recorded browser companion preview for Claude Agent with Telegram; no backend execution is implied"></p>
+
 # 🤖 Claude Agent with Telegram
 
 Your own always-on **Claude Code agent**, reachable from anywhere via **Telegram** 📱 or a built-in **web UI** 🖥️ — with a full Linux development sandbox it can hack on, screenshot from, and run Docker inside.
@@ -313,3 +319,7 @@ cd deploy && ./azure-deploy.sh deploy
 ├── scripts/                🔧 local setup + SSH key helpers
 └── docker-compose.yml      🐳 hardened two-container setup
 ```
+
+## 🌐 GitHub Pages
+
+The [live project page](https://brianlukonsolo.github.io/Claude-Agent-with-Telegram/) publishes from **`main` → `/docs`**. Its browser companion is static; use the original application instructions for backend, model, database or compiler execution. Edit `docs/index.html` and `docs/site/` to update the site. The project logo and GIF above preview the browser page.
